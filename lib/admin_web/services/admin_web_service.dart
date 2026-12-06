@@ -1067,12 +1067,74 @@ class AdminWebService {
     );
   }
 
+  AdminGrowthBucket _buildGrowthBucketForMonth(
+    List<AppUser> users,
+    int year,
+    int month,
+  ) {
+    final monthDate = DateTime(year, month, 1);
+    final endOfMonth =
+        DateTime(monthDate.year, monthDate.month + 1, 0, 23, 59, 59);
+    final monthKey = DateFormat('MM/yyyy').format(monthDate);
+    final shortLabel = 'T${monthDate.month.toString().padLeft(2, '0')}';
+
+    int newInMonth = 0;
+    int cumulativeUpToMonth = 0;
+    for (final u in users) {
+      if (u.createdAt.year == monthDate.year &&
+          u.createdAt.month == monthDate.month) {
+        newInMonth++;
+      }
+      if (!u.createdAt.isAfter(endOfMonth)) {
+        cumulativeUpToMonth++;
+      }
+    }
+
+    return AdminGrowthBucket(
+      monthKey: monthKey,
+      shortLabel: shortLabel,
+      newUsersCount: newInMonth,
+      cumulativeUsersCount: cumulativeUpToMonth,
+    );
+  }
+
+  /// Danh sách năm cho bộ chọn năm trên biểu đồ tăng trưởng (giống dải năm phía User + năm thực tế trong DB).
+  List<int> availableGrowthYears({
+    required List<AppUser> users,
+    DateTime? referenceNow,
+  }) {
+    final currentYear = (referenceNow ?? DateTime.now()).year;
+    final years = <int>{
+      for (var y = currentYear - 3; y <= currentYear + 1; y++) y,
+      for (final u in users) u.createdAt.year,
+    }.toList()
+      ..sort();
+    return years;
+  }
+
+  /// Tính dữ liệu tăng trưởng 6 tháng đầu năm (`half == 1`: T1–T6) hoặc 6 tháng cuối năm (`half == 2`: T7–T12)
+  /// theo năm [year] được chọn, bảo đảm khớp cơ chế chọn năm & nửa năm phía User Dashboard.
+  List<AdminGrowthBucket> computeMonthlyGrowthForHalf({
+    required List<AppUser> users,
+    required int year,
+    required int half,
+  }) {
+    final safeHalf = half == 1 ? 1 : 2;
+    final startMonth = safeHalf == 1 ? 1 : 7;
+    return [
+      for (int offset = 0; offset < 6; offset++)
+        _buildGrowthBucketForMonth(users, year, startMonth + offset),
+    ];
+  }
+
   /// Tính toán số liệu Dashboard thực tế 100% từ danh sách User, Danh mục hệ thống và Nhật ký quản trị.
   AdminDashboardMetrics computeDashboardMetrics({
     required List<AppUser> users,
     required List<SystemCategoryTemplate> categories,
     required List<AdminAuditLog> logs,
     DateTime? referenceNow,
+    int? selectedYear,
+    int? selectedHalf,
   }) {
     final now = referenceNow ?? DateTime.now();
 
@@ -1113,33 +1175,18 @@ class AdminWebService {
       }
     }
 
-    final List<AdminGrowthBucket> monthlyGrowth = [];
-    for (int i = 5; i >= 0; i--) {
-      final monthDate = DateTime(now.year, now.month - i, 1);
-      final endOfMonth = DateTime(monthDate.year, monthDate.month + 1, 0, 23, 59, 59);
-      final monthKey = DateFormat('MM/yyyy').format(monthDate);
-      final shortLabel = 'T${monthDate.month.toString().padLeft(2, '0')}';
-
-      int newInMonth = 0;
-      int cumulativeUpToMonth = 0;
-      for (final u in users) {
-        if (u.createdAt.year == monthDate.year &&
-            u.createdAt.month == monthDate.month) {
-          newInMonth++;
-        }
-        if (!u.createdAt.isAfter(endOfMonth)) {
-          cumulativeUpToMonth++;
-        }
-      }
-
-      monthlyGrowth.add(
-        AdminGrowthBucket(
-          monthKey: monthKey,
-          shortLabel: shortLabel,
-          newUsersCount: newInMonth,
-          cumulativeUsersCount: cumulativeUpToMonth,
-        ),
+    final List<AdminGrowthBucket> monthlyGrowth;
+    if (selectedYear != null || selectedHalf != null) {
+      monthlyGrowth = computeMonthlyGrowthForHalf(
+        users: users,
+        year: selectedYear ?? now.year,
+        half: selectedHalf ?? (now.month <= 6 ? 1 : 2),
       );
+    } else {
+      monthlyGrowth = [
+        for (int i = 5; i >= 0; i--)
+          _buildGrowthBucketForMonth(users, now.year, now.month - i),
+      ];
     }
 
     final sortedUsers = List<AppUser>.from(users)

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:finance_ai_app/admin_web/screens/admin_web_shell_screen.dart';
@@ -8,6 +9,7 @@ import 'package:finance_ai_app/models/admin_audit_log_model.dart';
 import 'package:finance_ai_app/models/monthly_financial_plan.dart';
 import 'package:finance_ai_app/models/user_model.dart';
 import 'package:finance_ai_app/services/firestore_service.dart';
+import 'package:finance_ai_app/utils/constants.dart';
 
 void main() {
   late FakeFirebaseFirestore fakeFirestore;
@@ -217,6 +219,311 @@ void main() {
         tester.view.physicalSize = const Size(700, 900);
         await tester.pumpAndSettle();
         expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '2. Biểu đồ tăng trưởng hỗ trợ chọn năm, 6 tháng đầu/cuối, chạm chọn tháng và Tooltip tương phản cao (không trùng màu nền)',
+      (tester) async {
+        setDesktopViewport(tester);
+
+        await fakeFirestore.collection('users').doc('user_2025_h1').set(
+              AppUser(
+                uid: 'user_2025_h1',
+                name: 'Lê Năm Cũ',
+                email: 'legacy2025@gmail.com',
+                role: 'user',
+                status: 'active',
+                createdAt: DateTime(2025, 3, 15),
+              ).toMap(),
+            );
+        await fakeFirestore.collection('users').doc('user_2026_h1').set(
+              AppUser(
+                uid: 'user_2026_h1',
+                name: 'Trần Đầu Năm',
+                email: 'early2026@gmail.com',
+                role: 'user',
+                status: 'active',
+                createdAt: DateTime(2026, 2, 10),
+              ).toMap(),
+            );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AdminWebShellScreen(
+              adminService: adminService,
+              adminUidOverride: 'admin_01',
+              tokenClaimsOverride: const {'admin': true},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Có bộ chọn năm & nút chuyển 6 tháng đầu / 6 tháng cuối giống User Dashboard
+        expect(
+          find.byKey(const ValueKey('admin_growth_year_dropdown')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('admin_growth_half_1')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('admin_growth_half_2')),
+          findsOneWidget,
+        );
+        expect(find.text('6 tháng đầu (T1–T6)'), findsOneWidget);
+        expect(find.text('6 tháng cuối (T7–T12)'), findsOneWidget);
+
+        // 2. Chuyển sang 6 tháng cuối (T7–T12) -> hiển thị 07..12 và chạm tháng 09 của năm hiện tại
+        await tester.tap(find.byKey(const ValueKey('admin_growth_half_2')));
+        await tester.pumpAndSettle();
+
+        final currentYear = DateTime.now().year;
+        final month09Label = '09/$currentYear';
+        expect(find.text(month09Label), findsOneWidget);
+        expect(find.text('01/$currentYear'), findsNothing);
+
+        await tester.tap(find.text(month09Label));
+        await tester.pumpAndSettle();
+        expect(find.text('Tháng $month09Label'), findsOneWidget);
+
+        // 3. Kiểm tra Tooltip của BarChart có nền tối (AppColors.slate900) & chữ trắng tương phản rõ
+        final barChart = tester.widget<BarChart>(find.byType(BarChart));
+        final tooltipData = barChart.data.barTouchData.touchTooltipData;
+        final dummyGroup = barChart.data.barGroups[2];
+        final tooltipBg = tooltipData.getTooltipColor(dummyGroup);
+        expect(tooltipBg, AppColors.slate900);
+
+        final tooltipItem = tooltipData.getTooltipItem(
+          dummyGroup,
+          2,
+          dummyGroup.barRods.first,
+          0,
+        );
+        expect(tooltipItem, isNotNull);
+        expect(tooltipItem!.text, contains(month09Label));
+        expect(tooltipItem.children, isNotNull);
+        expect(tooltipItem.children!.first.style?.color, Colors.white);
+
+        // 4. Chuyển sang 6 tháng đầu (T1–T6) -> hiển thị 01..06
+        await tester.tap(find.byKey(const ValueKey('admin_growth_half_1')));
+        await tester.pumpAndSettle();
+        expect(find.text('02/$currentYear'), findsOneWidget);
+        expect(find.text(month09Label), findsNothing);
+
+        // 5. Đổi năm sang 2025 trên Dropdown -> cập nhật nhãn trục X & số liệu thực tế năm 2025
+        await tester.tap(find.byType(DropdownButton<int>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('2025').last);
+        await tester.pumpAndSettle();
+
+        expect(find.text('03/2025'), findsOneWidget);
+        await tester.tap(find.text('03/2025'));
+        await tester.pumpAndSettle();
+        expect(find.text('Tháng 03/2025'), findsOneWidget);
+        expect(find.text('1 tài khoản'), findsAtLeastNWidgets(1));
+
+        // 6. Kiểm tra service computeMonthlyGrowthForHalf trực tiếp
+        final users = await adminService.listUsersViaBackend(adminUid: 'admin_01');
+        final h1Buckets = adminService.computeMonthlyGrowthForHalf(
+          users: users,
+          year: 2026,
+          half: 1,
+        );
+        expect(h1Buckets.map((b) => b.monthKey).toList(), [
+          '01/2026',
+          '02/2026',
+          '03/2026',
+          '04/2026',
+          '05/2026',
+          '06/2026',
+        ]);
+        expect(h1Buckets[1].newUsersCount, 1); // user_2026_h1 (02/2026)
+        expect(h1Buckets[1].cumulativeUsersCount, 2); // + user_2025_h1
+      },
+    );
+
+    testWidgets(
+      '3. Bố cục Blue & White Dashboard & Sidebar 3 khu vực: cuộn giữa độc lập, Bảo mật thu gọn bấm xem chi tiết, Menu tài khoản gọn & an toàn ở màn hình thấp',
+      (tester) async {
+        setDesktopViewport(tester);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AdminWebShellScreen(
+              adminService: adminService,
+              adminUidOverride: 'admin_01',
+              tokenClaimsOverride: const {'admin': true},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // TopBar hiển thị tên trang + mô tả & nút đăng xuất ở TopBar
+        expect(
+          find.text('Tổng quan hoạt động và thống kê hệ thống'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('admin_shell_logout_btn')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('admin_topbar_sidebar_toggle')),
+          findsOneWidget,
+        );
+
+        // Kiểm tra 3 khu vực rõ ràng trên Sidebar: Logo trên, danh sách cuộn giữa, Bảo mật thu gọn & Tài khoản ở dưới
+        expect(
+          find.byKey(const ValueKey('admin_sidebar_logo_toggle')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('admin_sidebar_nav_scroll')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('admin_sidebar_privacy_card')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('admin_sidebar_account_menu')),
+          findsOneWidget,
+        );
+
+        // Nhấn thẻ Bảo mật Dữ liệu Riêng tư thu gọn -> mở dialog đầy đủ nội dung
+        await tester.tap(
+          find.byKey(const ValueKey('admin_sidebar_privacy_card')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('tuân thủ tuyệt đối nguyên tắc Zero-Knowledge'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Đã hiểu'));
+        await tester.pumpAndSettle();
+
+        // Nhấn khu vực tài khoản ở cuối Sidebar -> mở menu có thông tin Admin, Bảo mật & Đăng xuất
+        await tester.tap(
+          find.byKey(const ValueKey('admin_sidebar_account_menu')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('admin_sidebar_menu_privacy')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('admin_sidebar_logout_btn')),
+          findsOneWidget,
+        );
+        // Đóng PopupMenu trước khi thao tác tiếp
+        await tester.tapAt(const Offset(600, 120));
+        await tester.pumpAndSettle();
+
+        // Thu gọn / mở rộng Sidebar qua nút trên TopBar
+        final sidebarFinder =
+            find.byKey(const ValueKey('admin_sidebar_container'));
+        expect(tester.getSize(sidebarFinder).width, 264.0);
+        await tester.tap(
+          find.byKey(const ValueKey('admin_topbar_sidebar_toggle')),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getSize(sidebarFinder).width, 76.0);
+        expect(
+          find.byKey(const ValueKey('admin_sidebar_account_menu')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('admin_topbar_sidebar_toggle')),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getSize(sidebarFinder).width, 264.0);
+
+        // Hai khu vực Tài khoản đăng ký gần đây & Nhật ký quản trị gần đây nằm cạnh nhau cân đối
+        final recentUsersCard =
+            find.byKey(const ValueKey('admin_recent_users_card'));
+        final recentLogsCard =
+            find.byKey(const ValueKey('admin_recent_logs_card'));
+        expect(recentUsersCard, findsOneWidget);
+        expect(recentLogsCard, findsOneWidget);
+        final usersSize = tester.getSize(recentUsersCard);
+        final logsSize = tester.getSize(recentLogsCard);
+        expect((usersSize.width - logsSize.width).abs(), lessThan(2.0));
+        expect(
+          tester.getTopLeft(recentLogsCard).dx,
+          greaterThan(tester.getTopLeft(recentUsersCard).dx),
+        );
+
+        // Liên kết "Xem tất cả" -> tab Quản lý Người dùng (1)
+        final viewAllUsersFinder = find.text('Xem tất cả');
+        await tester.ensureVisible(viewAllUsersFinder);
+        await tester.tap(viewAllUsersFinder);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('admin_users_refresh_btn')),
+          findsOneWidget,
+        );
+
+        // Quay lại Dashboard (0) -> bấm "Xem toàn bộ log" -> tab Nhật ký Quản trị (4)
+        await tester.tap(find.byKey(const ValueKey('admin_nav_tab_0')));
+        await tester.pumpAndSettle();
+        final viewAllLogsFinder = find.text('Xem toàn bộ log');
+        await tester.ensureVisible(viewAllLogsFinder);
+        await tester.tap(viewAllLogsFinder);
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Nhật ký Quản trị Bất biến'),
+          findsOneWidget,
+        );
+
+        // Kiểm tra chiều cao thấp (1024x445 và 1024x360):
+        // Thẻ Bảo mật tự thu gọn khỏi chân Sidebar để nhường chỗ danh sách chức năng;
+        // khu vực giữa cuộn độc lập để truy cập trọn vẹn tới mục cuối cùng mà không bị che khuất.
+        await tester.tap(find.byKey(const ValueKey('admin_nav_tab_0')));
+        tester.view.physicalSize = const Size(1024, 445);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const ValueKey('kpi_total_users')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('admin_sidebar_privacy_card')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('admin_sidebar_account_menu')),
+          findsOneWidget,
+        );
+
+        // Ép chiều cao cực thấp 360px -> cuộn vùng giữa tới mục cuối cùng (Tư vấn & Hỗ trợ)
+        tester.view.physicalSize = const Size(1024, 360);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final lastTabFinder = find.byKey(const ValueKey('admin_nav_tab_5'));
+        await tester.scrollUntilVisible(
+          lastTabFinder,
+          100,
+          scrollable: find.descendant(
+            of: find.byKey(const ValueKey('admin_sidebar_nav_scroll')),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(lastTabFinder, findsOneWidget);
+        await tester.tap(lastTabFinder);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text('Tiếp nhận và phản hồi yêu cầu hỗ trợ người dùng'),
+          findsOneWidget,
+        );
+
+        // Kiểm tra Sidebar ở chế độ thu gọn trên màn hình thấp vẫn không lỗi
+        await tester.tap(
+          find.byKey(const ValueKey('admin_topbar_sidebar_toggle')),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(tester.getSize(sidebarFinder).width, 76.0);
       },
     );
   });

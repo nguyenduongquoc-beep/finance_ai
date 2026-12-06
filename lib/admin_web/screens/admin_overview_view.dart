@@ -47,11 +47,31 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
   bool _isRefreshing = false;
   Object? _usersError;
 
+  late int _selectedYear;
+  late int _selectedHalf;
+  late int _selectedMonthIndex;
+  int? _touchedBarIndex;
+
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _selectedYear = now.year;
+    _selectedHalf = now.month <= 6 ? 1 : 2;
+    _selectedMonthIndex = _defaultMonthIndexFor(_selectedYear, _selectedHalf);
     _initStreams();
     _loadUsers();
+  }
+
+  int _defaultMonthIndexFor(int year, int half) {
+    final now = DateTime.now();
+    if (year == now.year) {
+      final currentHalf = now.month <= 6 ? 1 : 2;
+      if (half == currentHalf) {
+        return (now.month - 1) % 6;
+      }
+    }
+    return 0;
   }
 
   @override
@@ -145,6 +165,11 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
               users: _users,
               categories: categories,
               logs: logs,
+              selectedYear: _selectedYear,
+              selectedHalf: _selectedHalf,
+            );
+            final availableYears = widget.adminService.availableGrowthYears(
+              users: _users,
             );
 
             return SingleChildScrollView(
@@ -153,10 +178,62 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: AdminColors.cardBorder),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: const BoxDecoration(
+                                  color: AdminColors.emerald,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              Flexible(
+                                child: Text(
+                                  'Dữ liệu thời gian thực · Zero-Knowledge Privacy',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: AdminColors.inkSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
                       OutlinedButton.icon(
                         key: const ValueKey('admin_overview_refresh_btn'),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: AdminColors.inkPrimary,
+                          side: const BorderSide(color: AdminColors.cardBorder),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
                         onPressed: _isRefreshing
                             ? null
                             : () => _loadUsers(silent: true),
@@ -166,27 +243,38 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
                                 height: 14,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
+                                  color: AdminColors.blue,
                                 ),
                               )
-                            : const Icon(Icons.refresh_rounded, size: 17),
-                        label: const Text('Làm mới'),
+                            : const Icon(
+                                Icons.refresh_rounded,
+                                size: 17,
+                                color: AdminColors.blue,
+                              ),
+                        label: Text(
+                          'Làm mới',
+                          style: GoogleFonts.inter(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
                   // 1. 4 Thẻ KPI Tổng quan Vận hành
                   LayoutBuilder(
                     builder: (context, constraints) {
                       final isWide = constraints.maxWidth >= 820;
                       final cardWidth = isWide
-                          ? (constraints.maxWidth - 36) / 4
+                          ? (constraints.maxWidth - 42) / 4
                           : (constraints.maxWidth >= 480
-                              ? (constraints.maxWidth - 12) / 2
+                              ? (constraints.maxWidth - 14) / 2
                               : constraints.maxWidth);
 
                       return Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
+                        spacing: 14,
+                        runSpacing: 14,
                         children: [
                           SizedBox(
                             width: cardWidth,
@@ -196,8 +284,9 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
                               value: '${metrics.totalUsers}',
                               subtitle:
                                   '${metrics.adminUsers} Quản trị viên · ${metrics.totalUsers - metrics.adminUsers} Người dùng',
-                              icon: Icons.people_alt_rounded,
-                              accentColor: AppColors.primary,
+                              icon: Icons.groups_rounded,
+                              accentColor: AdminColors.blue,
+                              iconBackgroundColor: AdminColors.blueSoftBg,
                             ),
                           ),
                           SizedBox(
@@ -208,7 +297,8 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
                               value: '${metrics.activeUsers}',
                               subtitle: 'Đang có quyền truy cập bình thường',
                               icon: Icons.verified_user_rounded,
-                              accentColor: AppColors.income,
+                              accentColor: AdminColors.emerald,
+                              iconBackgroundColor: AdminColors.emeraldSoftBg,
                             ),
                           ),
                           SizedBox(
@@ -218,8 +308,9 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
                               title: 'Tài khoản bị khóa',
                               value: '${metrics.lockedUsers}',
                               subtitle: 'Đã vô hiệu hóa quyền đăng nhập',
-                              icon: Icons.lock_person_rounded,
-                              accentColor: AppColors.expense,
+                              icon: Icons.lock_rounded,
+                              accentColor: AdminColors.crimson,
+                              iconBackgroundColor: AdminColors.crimsonSoftBg,
                             ),
                           ),
                           SizedBox(
@@ -230,21 +321,25 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
                               value: '${metrics.totalSystemCategories}',
                               subtitle:
                                   '${metrics.activeSystemCategories} hiển thị · ${metrics.hiddenSystemCategories} đang ẩn',
-                              icon: Icons.category_rounded,
-                              accentColor: const Color(0xFF0284C7),
+                              icon: Icons.grid_view_rounded,
+                              accentColor: AdminColors.indigo,
+                              iconBackgroundColor: AdminColors.indigoSoftBg,
                             ),
                           ),
                         ],
                       );
                     },
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 18),
 
                   // 2. Biểu đồ tăng trưởng người dùng theo thời gian
-                  _buildUserGrowthChartCard(metrics.monthlyGrowth),
-                  const SizedBox(height: 20),
+                  _buildUserGrowthChartCard(
+                    metrics.monthlyGrowth,
+                    availableYears,
+                  ),
+                  const SizedBox(height: 18),
 
-                  // 3. Hai bảng dữ liệu thực tế: Tài khoản đăng ký gần đây & Nhật ký quản trị gần đây
+                  // 3. Hai bảng dữ liệu thực tế cân đối 50/50: Tài khoản đăng ký gần đây & Nhật ký quản trị gần đây
                   LayoutBuilder(
                     builder: (context, constraints) {
                       if (constraints.maxWidth >= 900) {
@@ -252,14 +347,14 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Expanded(
-                              flex: 5,
+                              flex: 1,
                               child: _buildRecentUsersCard(
                                 metrics.recentUsers,
                               ),
                             ),
                             const SizedBox(width: 16),
                             Expanded(
-                              flex: 6,
+                              flex: 1,
                               child: _buildRecentAuditLogsCard(
                                 metrics.recentLogs,
                                 logsError: logSnap.error,
@@ -296,57 +391,69 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
     required String subtitle,
     required IconData icon,
     required Color accentColor,
+    required Color iconBackgroundColor,
   }) {
     return Container(
       key: key,
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.slate200),
-      ),
+      decoration: AdminColors.elevatedCard(radius: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.slate600,
-                  ),
-                ),
-              ),
               Container(
-                width: 38,
-                height: 38,
+                width: 46,
+                height: 46,
                 decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
+                  color: iconBackgroundColor,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(icon, color: accentColor, size: 20),
+                child: Icon(icon, color: accentColor, size: 23),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AdminColors.inkSecondary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      value,
+                      style: GoogleFonts.inter(
+                        fontSize: 28,
+                        height: 1.1,
+                        fontWeight: FontWeight.w800,
+                        color: AdminColors.inkPrimary,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          Text(
-            value,
-            style: GoogleFonts.inter(
-              fontSize: 28,
-              fontWeight: FontWeight.w800,
-              color: AppColors.slate900,
-            ),
+          Container(
+            height: 1,
+            color: AdminColors.cardBorder.withValues(alpha: 0.7),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 9),
           Text(
             subtitle,
             style: GoogleFonts.inter(
               fontSize: 11.5,
-              color: AppColors.slate500,
+              color: AdminColors.inkSecondary,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -356,153 +463,662 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
     );
   }
 
-  Widget _buildUserGrowthChartCard(List<AdminGrowthBucket> buckets) {
+  Widget _buildUserGrowthChartCard(
+    List<AdminGrowthBucket> buckets,
+    List<int> availableYears,
+  ) {
     final maxNew = buckets.fold<int>(
       0,
       (prev, b) => b.newUsersCount > prev ? b.newUsersCount : prev,
     );
-    final maxY = (maxNew < 4 ? 4 : maxNew + 1).toDouble();
+    final totalNewInHalf = buckets.fold<int>(
+      0,
+      (prev, b) => prev + b.newUsersCount,
+    );
+    final hasAnyData = maxNew > 0;
+    final maxY =
+        (maxNew < 4 ? 4 : maxNew + math.max(1, (maxNew * 0.2).ceil()))
+            .toDouble();
     final yInterval = computeAdminChartYInterval(maxY);
+    final safeSelectedIdx =
+        buckets.isEmpty ? 0 : _selectedMonthIndex.clamp(0, buckets.length - 1);
+    final selectedBucket =
+        buckets.isEmpty ? null : buckets[safeSelectedIdx];
+    final selectedMonthNumber =
+        (_selectedHalf == 1 ? 1 : 7) + safeSelectedIdx;
+    final now = DateTime.now();
+    final isSelectedCurrentMonth =
+        _selectedYear == now.year && selectedMonthNumber == now.month;
 
     return Container(
       key: const ValueKey('admin_user_growth_chart_card'),
       padding: const EdgeInsets.all(20),
+      decoration: AdminColors.elevatedCard(radius: 16),
+      child: LayoutBuilder(
+        builder: (context, cardConstraints) {
+          final isWideHeader = cardConstraints.maxWidth >= 680;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: AdminColors.blueSoftBg,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.bar_chart_rounded,
+                            size: 20,
+                            color: AdminColors.blue,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Biểu đồ tăng trưởng người dùng theo thời gian',
+                                style: GoogleFonts.inter(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AdminColors.inkPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Theo tháng đăng ký (users.createdAt) · Chạm hoặc trỏ chuột vào cột để xem chi tiết',
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  color: AdminColors.inkSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  _buildGrowthYearMenu(availableYears),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (isWideHeader)
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AdminColors.blueSoftBg,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              color: AdminColors.blue,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Đăng ký mới trong kỳ: $totalNewInHalf tài khoản',
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AdminColors.blue,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    SizedBox(
+                      width: 360,
+                      child: _buildGrowthHalfSelector(),
+                    ),
+                  ],
+                )
+              else
+                _buildGrowthHalfSelector(),
+              const SizedBox(height: 18),
+              SizedBox(
+                height: 205,
+                child: BarChart(
+                  BarChartData(
+                    maxY: maxY,
+                    minY: 0,
+                    alignment: BarChartAlignment.spaceAround,
+                    barTouchData: BarTouchData(
+                      enabled: true,
+                      handleBuiltInTouches: true,
+                      allowTouchBarBackDraw: true,
+                      mouseCursorResolver: (event, response) =>
+                          response?.spot != null
+                              ? SystemMouseCursors.click
+                              : SystemMouseCursors.basic,
+                      touchTooltipData: BarTouchTooltipData(
+                        getTooltipColor: (_) => AppColors.slate900,
+                        tooltipRoundedRadius: 8,
+                        tooltipPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        tooltipMargin: 10,
+                        fitInsideHorizontally: true,
+                        fitInsideVertically: true,
+                        getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                          if (groupIndex < 0 || groupIndex >= buckets.length) {
+                            return null;
+                          }
+                          final b = buckets[groupIndex];
+                          return BarTooltipItem(
+                            'Tháng ${b.monthKey}\n',
+                            GoogleFonts.inter(
+                              color: AppColors.slate300,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            children: [
+                              TextSpan(
+                                text: '${b.newUsersCount} tài khoản mới\n',
+                                style: GoogleFonts.inter(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              TextSpan(
+                                text:
+                                    'Tổng tích lũy: ${b.cumulativeUsersCount}',
+                                style: GoogleFonts.inter(
+                                  color: AdminColors.blueLight,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      touchCallback: (event, response) {
+                        final touchedIndex =
+                            response?.spot?.touchedBarGroupIndex;
+                        if (event is FlTapUpEvent &&
+                            touchedIndex != null &&
+                            touchedIndex >= 0 &&
+                            touchedIndex < buckets.length) {
+                          setState(() {
+                            _selectedMonthIndex = touchedIndex;
+                            _touchedBarIndex = touchedIndex;
+                          });
+                        } else if (event.isInterestedForInteractions) {
+                          if (_touchedBarIndex != touchedIndex) {
+                            setState(() => _touchedBarIndex = touchedIndex);
+                          }
+                        } else if (_touchedBarIndex != null) {
+                          setState(() => _touchedBarIndex = null);
+                        }
+                      },
+                    ),
+                    gridData: FlGridData(
+                      show: true,
+                      drawVerticalLine: false,
+                      horizontalInterval: yInterval,
+                      getDrawingHorizontalLine: (_) => const FlLine(
+                        color: AdminColors.cardBorder,
+                        strokeWidth: 1,
+                        dashArray: [4, 4],
+                      ),
+                    ),
+                    borderData: FlBorderData(
+                      show: true,
+                      border: const Border(
+                        bottom: BorderSide(color: AdminColors.cardBorder),
+                      ),
+                    ),
+                    titlesData: FlTitlesData(
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      leftTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: maxY >= 1000 ? 44 : 36,
+                          interval: yInterval,
+                          getTitlesWidget: (val, _) {
+                            if (val % 1 != 0) return const SizedBox.shrink();
+                            return Text(
+                              val.toInt().toString(),
+                              style: GoogleFonts.inter(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                color: AdminColors.inkSecondary,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 34,
+                          getTitlesWidget: (val, _) {
+                            final idx = val.toInt();
+                            if (idx < 0 || idx >= buckets.length) {
+                              return const SizedBox.shrink();
+                            }
+                            final isSelected = idx == safeSelectedIdx;
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(6),
+                                onTap: () =>
+                                    setState(() => _selectedMonthIndex = idx),
+                                child: Container(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: isSelected ? 9 : 5,
+                                    vertical: 3,
+                                  ),
+                                  decoration: isSelected
+                                      ? BoxDecoration(
+                                          color: AdminColors.blueSoftBg,
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        )
+                                      : null,
+                                  child: Text(
+                                    buckets[idx].monthKey,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 11,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: isSelected
+                                          ? AdminColors.blue
+                                          : AdminColors.inkSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    barGroups: List.generate(buckets.length, (index) {
+                      final b = buckets[index];
+                      final isHighlighted = index == safeSelectedIdx ||
+                          index == _touchedBarIndex;
+                      final gradientColors = isHighlighted
+                          ? const [AdminColors.blueLight, AdminColors.blue]
+                          : [
+                              AdminColors.blueLight
+                                  .withValues(alpha: hasAnyData ? 0.58 : 0.30),
+                              AdminColors.blue
+                                  .withValues(alpha: hasAnyData ? 0.68 : 0.35),
+                            ];
+                      return BarChartGroupData(
+                        x: index,
+                        barRods: [
+                          BarChartRodData(
+                            toY: b.newUsersCount.toDouble(),
+                            width: 30,
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: gradientColors,
+                            ),
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(6),
+                            ),
+                            backDrawRodData: BackgroundBarChartRodData(
+                              show: true,
+                              toY: maxY,
+                              color: isHighlighted
+                                  ? AdminColors.blueSoftBg.withValues(alpha: 0.7)
+                                  : AdminColors.subtleSurface,
+                            ),
+                          ),
+                        ],
+                      );
+                    }),
+                  ),
+                ),
+              ),
+              if (selectedBucket != null) ...[
+                const SizedBox(height: 14),
+                _buildSelectedMonthSummaryStrip(
+                  bucket: selectedBucket,
+                  isCurrentMonth: isSelectedCurrentMonth,
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildGrowthYearMenu(List<int> availableYears) {
+    final currentYear = DateTime.now().year;
+    final years = availableYears.contains(_selectedYear)
+        ? availableYears
+        : (<int>{...availableYears, _selectedYear}.toList()..sort());
+
+    return Container(
+      key: const ValueKey('admin_growth_year_dropdown'),
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 11),
+      decoration: BoxDecoration(
+        color: AdminColors.subtleSurface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AdminColors.cardBorder),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.calendar_month_rounded,
+            size: 16,
+            color: AdminColors.blue,
+          ),
+          const SizedBox(width: 6),
+          DropdownButtonHideUnderline(
+            child: DropdownButton<int>(
+              value: _selectedYear,
+              isDense: true,
+              borderRadius: BorderRadius.circular(10),
+              dropdownColor: Colors.white,
+              icon: const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 18,
+                color: AdminColors.inkSecondary,
+              ),
+              style: GoogleFonts.inter(
+                color: AdminColors.inkPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+              items: [
+                for (final year in years)
+                  DropdownMenuItem<int>(
+                    value: year,
+                    child: Text(
+                      year == currentYear ? '$year (Hiện tại)' : '$year',
+                    ),
+                  ),
+              ],
+              onChanged: (year) {
+                if (year == null || year == _selectedYear) return;
+                setState(() {
+                  _selectedYear = year;
+                  _selectedMonthIndex =
+                      _defaultMonthIndexFor(year, _selectedHalf);
+                  _touchedBarIndex = null;
+                });
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGrowthHalfSelector() {
+    final now = DateTime.now();
+    final isCurrentYear = _selectedYear == now.year;
+    final currentHalf = now.month <= 6 ? 1 : 2;
+
+    return Container(
+      height: 38,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AdminColors.controlFill,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AdminColors.cardBorder),
+      ),
+      child: Row(
+        children: [
+          _buildHalfOption(
+            key: const ValueKey('admin_growth_half_1'),
+            label: '6 tháng đầu (T1–T6)',
+            isRealtimeCurrent: isCurrentYear && currentHalf == 1,
+            value: 1,
+          ),
+          _buildHalfOption(
+            key: const ValueKey('admin_growth_half_2'),
+            label: '6 tháng cuối (T7–T12)',
+            isRealtimeCurrent: isCurrentYear && currentHalf == 2,
+            value: 2,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHalfOption({
+    required Key key,
+    required String label,
+    required bool isRealtimeCurrent,
+    required int value,
+  }) {
+    final isSelected = _selectedHalf == value;
+    return Expanded(
+      child: InkWell(
+        key: key,
+        borderRadius: BorderRadius.circular(8),
+        onTap: () {
+          if (isSelected) return;
+          setState(() {
+            _selectedHalf = value;
+            _selectedMonthIndex = _defaultMonthIndexFor(_selectedYear, value);
+            _touchedBarIndex = null;
+          });
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            color: isSelected ? AdminColors.blue : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: AdminColors.blue.withValues(alpha: 0.24),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: GoogleFonts.inter(
+                      color:
+                          isSelected ? Colors.white : AdminColors.inkSecondary,
+                      fontSize: 12,
+                      fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+              if (isRealtimeCurrent) ...[
+                const SizedBox(width: 5),
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: isSelected ? Colors.white : AdminColors.blue,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSelectedMonthSummaryStrip({
+    required AdminGrowthBucket bucket,
+    required bool isCurrentMonth,
+  }) {
+    return Container(
+      key: const ValueKey('admin_growth_selected_summary'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AdminColors.subtleSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AdminColors.cardBorder),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.calendar_today_rounded,
+                size: 14,
+                color: AdminColors.blue,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'Tháng ${bucket.monthKey}',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AdminColors.inkPrimary,
+                ),
+              ),
+              if (isCurrentMonth) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AdminColors.blueSoftBg,
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(
+                    'Hiện tại',
+                    style: GoogleFonts.inter(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: AdminColors.blue,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _buildGrowthMetricTile(
+                  dotColor: AdminColors.blue,
+                  label: 'Đăng ký mới trong tháng',
+                  value: '${bucket.newUsersCount} tài khoản',
+                  valueColor: AdminColors.blue,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildGrowthMetricTile(
+                  dotColor: AdminColors.emerald,
+                  label: 'Tổng tích lũy đến cuối tháng',
+                  value: '${bucket.cumulativeUsersCount} tài khoản',
+                  valueColor: AdminColors.emerald,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGrowthMetricTile({
+    required Color dotColor,
+    required String label,
+    required String value,
+    required Color valueColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.slate200),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: AdminColors.cardBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Biểu đồ tăng trưởng người dùng theo thời gian',
-                      style: GoogleFonts.inter(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.slate900,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Thống kê số lượng tài khoản đăng ký mới trong 6 tháng gần nhất (từ dữ liệu users.createdAt)',
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        color: AppColors.slate500,
-                      ),
-                    ),
-                  ],
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
                 ),
               ),
-              const SizedBox(width: 12),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: AppColors.infoBackground,
-                  borderRadius: BorderRadius.circular(8),
-                ),
+              const SizedBox(width: 6),
+              Expanded(
                 child: Text(
-                  '6 tháng gần nhất',
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.primary,
+                    fontSize: 11,
+                    color: AdminColors.inkSecondary,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 24),
-          SizedBox(
-            height: 210,
-            child: BarChart(
-              BarChartData(
-                maxY: maxY,
-                alignment: BarChartAlignment.spaceAround,
-                gridData: FlGridData(
-                  show: true,
-                  drawVerticalLine: false,
-                  horizontalInterval: yInterval,
-                  getDrawingHorizontalLine: (_) => const FlLine(
-                    color: AppColors.slate200,
-                    strokeWidth: 1,
-                  ),
-                ),
-                borderData: FlBorderData(show: false),
-                titlesData: FlTitlesData(
-                  topTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  rightTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: maxY >= 1000 ? 44 : 36,
-                      interval: yInterval,
-                      getTitlesWidget: (val, _) {
-                        if (val % 1 != 0) return const SizedBox.shrink();
-                        return Text(
-                          val.toInt().toString(),
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            color: AppColors.slate500,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 30,
-                      getTitlesWidget: (val, _) {
-                        final idx = val.toInt();
-                        if (idx < 0 || idx >= buckets.length) {
-                          return const SizedBox.shrink();
-                        }
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            buckets[idx].monthKey,
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.slate600,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                barGroups: List.generate(buckets.length, (index) {
-                  final b = buckets[index];
-                  return BarChartGroupData(
-                    x: index,
-                    barRods: [
-                      BarChartRodData(
-                        toY: b.newUsersCount.toDouble(),
-                        width: 28,
-                        color: AppColors.primary,
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(6),
-                        ),
-                      ),
-                    ],
-                  );
-                }),
-              ),
+          const SizedBox(height: 3),
+          Text(
+            value,
+            style: GoogleFonts.inter(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: valueColor,
             ),
           ),
         ],
@@ -514,11 +1130,7 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
     return Container(
       key: const ValueKey('admin_recent_users_card'),
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.slate200),
-      ),
+      decoration: AdminColors.elevatedCard(radius: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -526,33 +1138,66 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
-                child: Text(
-                  'Tài khoản đăng ký gần đây',
-                  style: GoogleFonts.inter(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.slate900,
-                  ),
-                  overflow: TextOverflow.ellipsis,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: AdminColors.blueSoftBg,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: const Icon(
+                        Icons.people_alt_rounded,
+                        size: 18,
+                        color: AdminColors.blue,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Tài khoản đăng ký gần đây',
+                        style: GoogleFonts.inter(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AdminColors.inkPrimary,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               if (widget.onNavigateTab != null)
-                TextButton(
+                TextButton.icon(
                   onPressed: () => widget.onNavigateTab!(1),
-                  child: const Text('Xem tất cả'),
+                  icon: const Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 15,
+                    color: AdminColors.blue,
+                  ),
+                  iconAlignment: IconAlignment.end,
+                  label: Text(
+                    'Xem tất cả',
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AdminColors.blue,
+                    ),
+                  ),
                 ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           if (recentUsers.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
+              padding: const EdgeInsets.symmetric(vertical: 28),
               child: Center(
                 child: Text(
                   'Chưa có tài khoản nào trên hệ thống.',
                   style: GoogleFonts.inter(
                     fontSize: 13,
-                    color: AppColors.slate500,
+                    color: AdminColors.inkSecondary,
                   ),
                 ),
               ),
@@ -563,23 +1208,28 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
               physics: const NeverScrollableScrollPhysics(),
               itemCount: recentUsers.length,
               separatorBuilder: (_, __) =>
-                  const Divider(height: 16, color: AppColors.slate200),
+                  const Divider(height: 18, color: AdminColors.cardBorder),
               itemBuilder: (context, index) {
                 final u = recentUsers[index];
                 return Row(
                   children: [
-                    CircleAvatar(
-                      radius: 18,
-                      backgroundColor: u.isLocked
-                          ? AppColors.expenseBackground
-                          : AppColors.infoBackground,
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: u.isLocked
+                            ? AdminColors.crimsonSoftBg
+                            : AdminColors.blueSoftBg,
+                        shape: BoxShape.circle,
+                      ),
                       child: Icon(
                         u.isLocked
                             ? Icons.lock_outline_rounded
-                            : Icons.person_outline_rounded,
-                        size: 18,
-                        color:
-                            u.isLocked ? AppColors.expense : AppColors.primary,
+                            : Icons.person_rounded,
+                        size: 19,
+                        color: u.isLocked
+                            ? AdminColors.crimson
+                            : AdminColors.blue,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -592,7 +1242,7 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
                             style: GoogleFonts.inter(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.slate900,
+                              color: AdminColors.inkPrimary,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -600,44 +1250,61 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
                             u.email,
                             style: GoogleFonts.inter(
                               fontSize: 12,
-                              color: AppColors.slate500,
+                              color: AdminColors.inkSecondary,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
                     ),
+                    const SizedBox(width: 10),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
+                            horizontal: 8,
+                            vertical: 3,
                           ),
                           decoration: BoxDecoration(
                             color: u.isLocked
-                                ? AppColors.expenseBackground
-                                : AppColors.incomeBackground,
-                            borderRadius: BorderRadius.circular(4),
+                                ? AdminColors.crimsonSoftBg
+                                : AdminColors.emeraldSoftBg,
+                            borderRadius: BorderRadius.circular(999),
                           ),
-                          child: Text(
-                            u.isLocked ? 'Đã khóa' : 'Hoạt động',
-                            style: GoogleFonts.inter(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: u.isLocked
-                                  ? AppColors.expense
-                                  : AppColors.income,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: u.isLocked
+                                      ? AdminColors.crimson
+                                      : AdminColors.emerald,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                u.isLocked ? 'Đã khóa' : 'Hoạt động',
+                                style: GoogleFonts.inter(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: u.isLocked
+                                      ? AdminColors.crimson
+                                      : AdminColors.emerald,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Text(
                           DateFormat('dd/MM/yyyy').format(u.createdAt),
                           style: GoogleFonts.inter(
                             fontSize: 11,
-                            color: AppColors.slate500,
+                            color: AdminColors.inkMuted,
                           ),
                         ),
                       ],
@@ -651,6 +1318,52 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
     );
   }
 
+  ({IconData icon, Color color, Color background}) _auditLogVisual(
+    String action,
+  ) {
+    final upper = action.toUpperCase();
+    if (upper.startsWith('LOCK')) {
+      return (
+        icon: Icons.lock_rounded,
+        color: AdminColors.crimson,
+        background: AdminColors.crimsonSoftBg,
+      );
+    }
+    if (upper.startsWith('UNLOCK')) {
+      return (
+        icon: Icons.lock_open_rounded,
+        color: AdminColors.emerald,
+        background: AdminColors.emeraldSoftBg,
+      );
+    }
+    if (upper.startsWith('DELETE')) {
+      return (
+        icon: Icons.delete_outline_rounded,
+        color: AdminColors.crimson,
+        background: AdminColors.crimsonSoftBg,
+      );
+    }
+    if (upper.startsWith('CREATE') || upper.startsWith('SEED')) {
+      return (
+        icon: Icons.add_circle_outline_rounded,
+        color: AdminColors.blue,
+        background: AdminColors.blueSoftBg,
+      );
+    }
+    if (upper.startsWith('HIDE') || upper.startsWith('DEACTIVATE')) {
+      return (
+        icon: Icons.visibility_off_outlined,
+        color: AdminColors.amber,
+        background: AdminColors.amberSoftBg,
+      );
+    }
+    return (
+      icon: Icons.edit_note_rounded,
+      color: AdminColors.indigo,
+      background: AdminColors.indigoSoftBg,
+    );
+  }
+
   Widget _buildRecentAuditLogsCard(
     List<AdminAuditLog> recentLogs, {
     Object? logsError,
@@ -658,11 +1371,7 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
     return Container(
       key: const ValueKey('admin_recent_logs_card'),
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.slate200),
-      ),
+      decoration: AdminColors.elevatedCard(radius: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -670,24 +1379,57 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
-                child: Text(
-                  'Nhật ký quản trị gần đây',
-                  style: GoogleFonts.inter(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.slate900,
-                  ),
-                  overflow: TextOverflow.ellipsis,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: AdminColors.blueSoftBg,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: const Icon(
+                        Icons.verified_user_outlined,
+                        size: 18,
+                        color: AdminColors.blue,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Nhật ký quản trị gần đây',
+                        style: GoogleFonts.inter(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AdminColors.inkPrimary,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               if (widget.onNavigateTab != null)
-                TextButton(
+                TextButton.icon(
                   onPressed: () => widget.onNavigateTab!(4),
-                  child: const Text('Xem toàn bộ log'),
+                  icon: const Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 15,
+                    color: AdminColors.blue,
+                  ),
+                  iconAlignment: IconAlignment.end,
+                  label: Text(
+                    'Xem toàn bộ log',
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AdminColors.blue,
+                    ),
+                  ),
                 ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           if (logsError != null && recentLogs.isEmpty)
             AdminErrorStateCard(
               error: logsError,
@@ -695,13 +1437,13 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
             )
           else if (recentLogs.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
+              padding: const EdgeInsets.symmetric(vertical: 28),
               child: Center(
                 child: Text(
                   'Chưa có thao tác quản trị nào được ghi nhận.',
                   style: GoogleFonts.inter(
                     fontSize: 13,
-                    color: AppColors.slate500,
+                    color: AdminColors.inkSecondary,
                   ),
                 ),
               ),
@@ -712,27 +1454,28 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
               physics: const NeverScrollableScrollPhysics(),
               itemCount: recentLogs.length,
               separatorBuilder: (_, __) =>
-                  const Divider(height: 16, color: AppColors.slate200),
+                  const Divider(height: 18, color: AdminColors.cardBorder),
               itemBuilder: (context, index) {
                 final log = recentLogs[index];
+                final visual = _auditLogVisual(log.action);
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
                       margin: const EdgeInsets.only(top: 2),
-                      width: 32,
-                      height: 32,
+                      width: 34,
+                      height: 34,
                       decoration: BoxDecoration(
-                        color: AppColors.infoBackground,
-                        borderRadius: BorderRadius.circular(8),
+                        color: visual.background,
+                        borderRadius: BorderRadius.circular(9),
                       ),
-                      child: const Icon(
-                        Icons.history_edu_rounded,
-                        size: 17,
-                        color: AppColors.primary,
+                      child: Icon(
+                        visual.icon,
+                        size: 18,
+                        color: visual.color,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -740,9 +1483,9 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
                           Text(
                             log.actionDisplayLabel,
                             style: GoogleFonts.inter(
-                              fontSize: 13,
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.slate900,
+                              color: AdminColors.inkPrimary,
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -752,15 +1495,15 @@ class _AdminOverviewViewState extends State<AdminOverviewView> {
                                 : 'Đối tượng: ${log.targetLabel}',
                             style: GoogleFonts.inter(
                               fontSize: 12,
-                              color: AppColors.slate600,
+                              color: AdminColors.inkSecondary,
                             ),
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 3),
                           Text(
                             'Admin: ${log.adminEmail.isNotEmpty ? log.adminEmail : log.adminId} · ${DateFormat('dd/MM/yyyy HH:mm').format(log.createdAt)}',
                             style: GoogleFonts.inter(
                               fontSize: 11,
-                              color: AppColors.slate400,
+                              color: AdminColors.inkMuted,
                             ),
                           ),
                         ],

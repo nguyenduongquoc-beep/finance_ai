@@ -4,6 +4,62 @@ import '../../utils/constants.dart';
 import '../services/admin_http_helper.dart';
 import '../services/admin_web_service.dart';
 
+/// Bảng màu Blue & White hiện đại dành riêng cho Cổng Quản trị Web (Admin Web Portal).
+/// Giữ tách biệt với `AppColors` của Mobile App để không ảnh hưởng giao diện người dùng.
+class AdminColors {
+  // Nền tổng thể & thẻ nội dung
+  static const Color canvasBackground = Color(0xFFF3F7FD);
+  static const Color cardSurface = Colors.white;
+  static const Color cardBorder = Color(0xFFE3ECF8);
+  static const Color cardShadow = Color(0xFF0F294D);
+  static const Color subtleSurface = Color(0xFFF7FAFF);
+  static const Color controlFill = Color(0xFFEFF4FB);
+
+  // Thanh điều hướng Navy bên trái
+  static const Color sidebarTop = Color(0xFF0C2757);
+  static const Color sidebarBottom = Color(0xFF081A3B);
+  static const Color sidebarSurface = Color(0xFF12346E);
+  static const Color sidebarBorder = Color(0x24FFFFFF);
+  static const Color sidebarTextNormal = Color(0xFFE2ECF9);
+  static const Color sidebarTextMuted = Color(0xFF9EB6DC);
+
+  // Tông xanh dương chủ đạo & màu ngữ nghĩa đồng bộ
+  static const Color blue = Color(0xFF2563EB);
+  static const Color blueBright = Color(0xFF3B82F6);
+  static const Color blueLight = Color(0xFF60A5FA);
+  static const Color blueSoftBg = Color(0xFFE8F1FF);
+  static const Color indigo = Color(0xFF4F46E5);
+  static const Color indigoSoftBg = Color(0xFFEEF2FF);
+  static const Color sky = Color(0xFF0284C7);
+  static const Color skySoftBg = Color(0xFFE0F2FE);
+  static const Color emerald = Color(0xFF10B981);
+  static const Color emeraldSoftBg = Color(0xFFEAFBF3);
+  static const Color crimson = Color(0xFFDC2626);
+  static const Color crimsonSoftBg = Color(0xFFFEECEC);
+  static const Color amber = Color(0xFFD97706);
+  static const Color amberSoftBg = Color(0xFFFEF3C7);
+
+  // Hệ thống chữ trung tính sắc nét
+  static const Color inkPrimary = Color(0xFF0F1E38);
+  static const Color inkSecondary = Color(0xFF5D6F8A);
+  static const Color inkMuted = Color(0xFF8C9BB2);
+
+  static BoxDecoration elevatedCard({double radius = 16}) {
+    return BoxDecoration(
+      color: cardSurface,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: cardBorder),
+      boxShadow: [
+        BoxShadow(
+          color: cardShadow.withValues(alpha: 0.045),
+          blurRadius: 16,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    );
+  }
+}
+
 bool isAdminPermissionDeniedError(Object error) {
   if (error is AdminPermissionException) return true;
   if (error is AdminCloudCallException && error.isAuthOrPermissionError) {
@@ -279,11 +335,7 @@ class AdminSectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.slate200),
-      ),
+      decoration: AdminColors.elevatedCard(radius: 16),
       padding: padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -300,7 +352,7 @@ class AdminSectionCard extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.slate800,
+                        color: AdminColors.inkPrimary,
                       ),
                     ),
                     if (subtitle != null && subtitle!.isNotEmpty) ...[
@@ -309,7 +361,7 @@ class AdminSectionCard extends StatelessWidget {
                         subtitle!,
                         style: const TextStyle(
                           fontSize: 12.5,
-                          color: AppColors.slate500,
+                          color: AdminColors.inkSecondary,
                         ),
                       ),
                     ],
@@ -343,23 +395,25 @@ class AdminLoadingCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.slate200),
-      ),
+      decoration: AdminColors.elevatedCard(radius: 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           const SizedBox(
             width: 28,
             height: 28,
-            child: CircularProgressIndicator(strokeWidth: 2.5),
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              color: AdminColors.blue,
+            ),
           ),
           const SizedBox(height: 12),
           Text(
             message,
-            style: const TextStyle(fontSize: 13, color: AppColors.slate500),
+            style: const TextStyle(
+              fontSize: 13,
+              color: AdminColors.inkSecondary,
+            ),
           ),
         ],
       ),
@@ -386,29 +440,28 @@ class AdminEmptyStateCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.slate200),
-      ),
+      decoration: AdminColors.elevatedCard(radius: 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 36, color: AppColors.slate400),
+          Icon(icon, size: 36, color: AdminColors.inkMuted),
           const SizedBox(height: 10),
           Text(
             title,
             style: const TextStyle(
               fontSize: 14.5,
               fontWeight: FontWeight.w700,
-              color: AppColors.slate700,
+              color: AdminColors.inkPrimary,
             ),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 4),
           Text(
             subtitle,
-            style: const TextStyle(fontSize: 12.5, color: AppColors.slate500),
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: AdminColors.inkSecondary,
+            ),
             textAlign: TextAlign.center,
           ),
           if (action != null) ...[
