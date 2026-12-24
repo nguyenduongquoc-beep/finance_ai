@@ -1,8 +1,53 @@
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:finance_ai_app/l10n/app_localizations.dart';
+import 'package:finance_ai_app/models/transaction_model.dart';
 import 'package:finance_ai_app/models/user_model.dart';
 import 'package:finance_ai_app/screens/profile_screen.dart';
+import 'package:finance_ai_app/services/auth_service.dart';
+import 'package:finance_ai_app/services/firestore_service.dart';
+import 'package:finance_ai_app/services/language_controller.dart';
+import 'package:finance_ai_app/services/support_service.dart';
+import 'package:finance_ai_app/utils/constants.dart';
 import 'package:finance_ai_app/utils/formatters.dart';
+
+class _FakeProfileUser implements User {
+  @override
+  final String uid;
+  @override
+  final String? email;
+  @override
+  final String? displayName;
+  @override
+  final String? photoURL = null;
+  @override
+  final List<UserInfo> providerData = const [];
+
+  _FakeProfileUser({
+    required this.uid,
+    required this.email,
+    required this.displayName,
+  });
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeProfileFirebaseAuth implements FirebaseAuth {
+  final User? _currentUser;
+
+  _FakeProfileFirebaseAuth(this._currentUser);
+
+  @override
+  User? get currentUser => _currentUser;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
 
 void main() {
   group('Profile & Security Business Logic Tests', () {
@@ -250,5 +295,123 @@ void main() {
       await tester.pumpAndSettle();
       expect(dialogResult, isTrue);
     });
+
+    testWidgets(
+      '7.1. ProfileScreen Dark Mode Glassmorphism & Financial Snapshot hiển thị rõ nét, không tràn layout ở 320dp + 1.2x (vi/en)',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        await LanguageController.loadSavedLanguage();
+
+        final fakeDb = FakeFirebaseFirestore();
+        final firestoreService = FirestoreService(firestore: fakeDb);
+        final fakeUser = _FakeProfileUser(
+          uid: 'user_dark_01',
+          email: 'minhkhoi@financeai.vn',
+          displayName: 'Minh Khôi',
+        );
+        final fakeAuth = _FakeProfileFirebaseAuth(fakeUser);
+        final authService = AuthService(
+          firebaseAuth: fakeAuth,
+          firestoreService: firestoreService,
+        );
+        final supportService = SupportService(
+          firestore: fakeDb,
+          firebaseAuth: fakeAuth,
+        );
+
+        final now = DateTime.now();
+        await fakeDb.collection('users').doc('user_dark_01').set(
+              AppUser(
+                uid: 'user_dark_01',
+                name: 'Minh Khôi',
+                email: 'minhkhoi@financeai.vn',
+                authProvider: 'password',
+                createdAt: now,
+              ).toMap(),
+            );
+        await fakeDb.collection('transactions').doc('tx_1').set(
+              AppTransaction(
+                transactionId: 'tx_1',
+                userId: 'user_dark_01',
+                walletId: 'w1',
+                categoryId: 'c1',
+                amount: 25000000,
+                type: 'income',
+                date: now,
+              ).toMap(),
+            );
+        await fakeDb.collection('transactions').doc('tx_2').set(
+              AppTransaction(
+                transactionId: 'tx_2',
+                userId: 'user_dark_01',
+                walletId: 'w1',
+                categoryId: 'c2',
+                amount: 12400000,
+                type: 'expense',
+                date: now,
+              ).toMap(),
+            );
+
+        final errors = <FlutterErrorDetails>[];
+        final prevOnError = FlutterError.onError;
+        FlutterError.onError = errors.add;
+
+        try {
+          for (final lang in ['vi', 'en']) {
+            await LanguageController.setLanguage(lang);
+            await tester.binding.setSurfaceSize(const Size(320, 720));
+            await tester.pumpWidget(
+              MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(320, 720),
+                  textScaler: TextScaler.linear(1.2),
+                ),
+                child: MaterialApp(
+                  locale: Locale(lang),
+                  supportedLocales: const [Locale('vi'), Locale('en')],
+                  localizationsDelegates: const [
+                    AppLocalizations.delegate,
+                    GlobalMaterialLocalizations.delegate,
+                    GlobalWidgetsLocalizations.delegate,
+                    GlobalCupertinoLocalizations.delegate,
+                  ],
+                  themeMode: ThemeMode.dark,
+                  darkTheme: ThemeData.dark(useMaterial3: true).copyWith(
+                    scaffoldBackgroundColor: AppColors.darkBackground,
+                  ),
+                  home: ProfileScreen(
+                    key: ValueKey('profile_dark_$lang'),
+                    firestoreService: firestoreService,
+                    authService: authService,
+                    supportService: supportService,
+                    userIdOverride: 'user_dark_01',
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+
+            expect(find.text('Minh Khôi'), findsOneWidget);
+            expect(find.text('minhkhoi@financeai.vn'), findsOneWidget);
+            expect(find.text('+25.000.000 ₫'), findsOneWidget);
+            expect(find.text('-12.400.000 ₫'), findsOneWidget);
+            expect(find.text('+12.600.000 ₫'), findsOneWidget);
+
+            // Cuộn tới nút Đăng xuất cuối trang để kiểm tra toàn bộ các nhóm menu
+            final logoutFinder =
+                find.byKey(const ValueKey('profile_logout_button'));
+            await tester.scrollUntilVisible(logoutFinder, 250);
+            await tester.pumpAndSettle();
+            expect(logoutFinder, findsOneWidget);
+          }
+
+          expect(errors, isEmpty);
+        } finally {
+          FlutterError.onError = prevOnError;
+          await tester.binding.setSurfaceSize(null);
+        }
+      },
+    );
   });
 }

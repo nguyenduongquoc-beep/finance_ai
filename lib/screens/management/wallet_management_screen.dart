@@ -20,18 +20,19 @@ class WalletManagementScreen extends StatelessWidget {
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
     final firestoreService = FirestoreService();
 
+    final isDark = context.isDarkMode;
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: context.appBackground,
       appBar: AppBar(title: Text(context.tr('wal_mgmt_title'))),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 2,
+        backgroundColor: context.appAccent,
+        foregroundColor: isDark ? AppColors.darkBackground : Colors.white,
+        elevation: isDark ? 0 : 2,
         onPressed: () => _showWalletDialog(context, firestoreService, uid),
         icon: const Icon(Icons.add_rounded),
         label: Text(context.tr('wal_mgmt_add_fab'),
-            style: const TextStyle(fontWeight: FontWeight.w600)),
+            style: const TextStyle(fontWeight: FontWeight.w700)),
       ),
       body: StreamBuilder<List<Wallet>>(
         stream: firestoreService.streamWallets(uid),
@@ -40,7 +41,8 @@ class WalletManagementScreen extends StatelessWidget {
             return StreamErrorWidget(error: snap.error.toString());
           final wallets = snap.data ?? [];
           if (!snap.hasData)
-            return const Center(child: CircularProgressIndicator());
+            return Center(
+                child: CircularProgressIndicator(color: context.appAccent));
 
           final activeWallets = wallets.where((w) => w.isActive).toList();
           final totalAssets =
@@ -206,10 +208,10 @@ class WalletManagementScreen extends StatelessWidget {
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.delete_outline_rounded,
-                    color: AppColors.expense),
+                leading: Icon(Icons.delete_outline_rounded,
+                    color: context.appExpense),
                 title: Text(ctx.tr('wal_mgmt_action_del'),
-                    style: const TextStyle(color: AppColors.expense)),
+                    style: TextStyle(color: context.appExpense)),
                 onTap: () {
                   Navigator.pop(ctx);
                   _handleDeleteWallet(
@@ -252,7 +254,7 @@ class WalletManagementScreen extends StatelessWidget {
               TextButton(
                 onPressed: () => Navigator.pop(ctx, true),
                 child: Text(ctx.tr('common_delete'),
-                    style: const TextStyle(color: AppColors.expense)),
+                    style: TextStyle(color: context.appExpense)),
               ),
             ],
           ),
@@ -289,7 +291,7 @@ class WalletManagementScreen extends StatelessWidget {
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'reassign'),
               child: Text(ctx.tr('wal_mgmt_transfer_del_btn'),
-                  style: const TextStyle(color: AppColors.expense)),
+                  style: TextStyle(color: context.appExpense)),
             ),
           ],
         ),
@@ -350,7 +352,7 @@ class WalletManagementScreen extends StatelessWidget {
                   TextButton(
                     onPressed: () => Navigator.pop(ctx, true),
                     child: Text(ctx.tr('cat_mgmt_del_transfer_btn'),
-                        style: const TextStyle(color: AppColors.expense)),
+                        style: TextStyle(color: context.appExpense)),
                   ),
                 ],
               ),
@@ -396,9 +398,13 @@ class WalletManagementScreen extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: context.appCard,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      backgroundColor:
+          context.isDarkMode ? AppColors.darkSurface : context.appCard,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        side: context.isDarkMode
+            ? BorderSide(color: Colors.white.withValues(alpha: 0.12))
+            : BorderSide.none,
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
@@ -469,7 +475,9 @@ class WalletManagementScreen extends StatelessWidget {
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: context.appBorder,
+                        color: context.isDarkMode
+                            ? Colors.white.withValues(alpha: 0.24)
+                            : context.appBorder,
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -477,16 +485,31 @@ class WalletManagementScreen extends StatelessWidget {
                   const SizedBox(height: 18),
                   Row(
                     children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: selected.color.withAlpha(30),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Icon(selected.icon,
-                            color: selected.color, size: 24),
+                      Builder(
+                        builder: (context) {
+                          final selectedColor = context.isDarkMode
+                              ? selected.onDarkColor
+                              : selected.color;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: selectedColor.withValues(
+                                alpha: context.isDarkMode ? 0.18 : 0.12,
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                              border: context.isDarkMode
+                                  ? Border.all(
+                                      color:
+                                          selectedColor.withValues(alpha: 0.42),
+                                    )
+                                  : null,
+                            ),
+                            child: Icon(selected.icon,
+                                color: selectedColor, size: 24),
+                          );
+                        },
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -525,26 +548,45 @@ class WalletManagementScreen extends StatelessWidget {
                     runSpacing: 8,
                     children: [
                       for (final s in WalletTypeStyle.values)
-                        ChoiceChip(
-                          showCheckmark: false,
-                          avatar: Icon(
-                            s.icon,
-                            size: 18,
-                            color: WalletTypeStyle.of(type) == s
-                                ? Colors.white
-                                : s.color,
-                          ),
-                          label: Text(s.label),
-                          selected: WalletTypeStyle.of(type) == s,
-                          selectedColor: s.color,
-                          labelStyle: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: WalletTypeStyle.of(type) == s
-                                ? Colors.white
-                                : context.appTextPrimary,
-                          ),
-                          onSelected: (_) => setSheetState(() => type = s.key),
+                        Builder(
+                          builder: (context) {
+                            final isDark = context.isDarkMode;
+                            final isSelected = WalletTypeStyle.of(type) == s;
+                            final chipColor = isDark ? s.onDarkColor : s.color;
+                            final selectedFg =
+                                chipColor.computeLuminance() > 0.24
+                                    ? AppColors.darkBackground
+                                    : Colors.white;
+                            return ChoiceChip(
+                              showCheckmark: false,
+                              avatar: Icon(
+                                s.icon,
+                                size: 18,
+                                color: isSelected ? selectedFg : chipColor,
+                              ),
+                              label: Text(s.label),
+                              selected: isSelected,
+                              backgroundColor:
+                                  isDark ? AppColors.darkInputFill : null,
+                              selectedColor: chipColor,
+                              side: BorderSide(
+                                color: isSelected
+                                    ? chipColor
+                                    : (isDark
+                                        ? Colors.white.withValues(alpha: 0.14)
+                                        : context.appBorder),
+                              ),
+                              labelStyle: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: isSelected
+                                    ? selectedFg
+                                    : context.appTextPrimary,
+                              ),
+                              onSelected: (_) =>
+                                  setSheetState(() => type = s.key),
+                            );
+                          },
                         ),
                     ],
                   ),
@@ -611,7 +653,15 @@ class WalletManagementScreen extends StatelessWidget {
                             onPressed: saving ? null : () => Navigator.pop(ctx),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: context.appTextPrimary,
-                              side: BorderSide(color: context.appBorder),
+                              backgroundColor: context.isDarkMode
+                                  ? AppColors.darkInputFill
+                                      .withValues(alpha: 0.65)
+                                  : null,
+                              side: BorderSide(
+                                color: context.isDarkMode
+                                    ? Colors.white.withValues(alpha: 0.18)
+                                    : context.appBorder,
+                              ),
                             ),
                             child: Text(ctx.tr('common_cancel'),
                                 style: const TextStyle(
@@ -624,30 +674,39 @@ class WalletManagementScreen extends StatelessWidget {
                         flex: 2,
                         child: SizedBox(
                           height: 50,
-                          child: ElevatedButton(
-                            onPressed: saving ? null : save,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primary,
-                              foregroundColor: Colors.white,
-                            ),
-                            child: saving
-                                ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                          Colors.white),
-                                    ),
-                                  )
-                                : Text(
-                                    wallet == null
-                                        ? ctx.tr('wal_mgmt_create_btn')
-                                        : ctx.tr('cat_mgmt_save_changes'),
-                                    style: const TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w600),
-                                  ),
+                          child: Builder(
+                            builder: (context) {
+                              final isDark = context.isDarkMode;
+                              final fg = isDark
+                                  ? AppColors.darkBackground
+                                  : Colors.white;
+                              return ElevatedButton(
+                                onPressed: saving ? null : save,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: context.appAccent,
+                                  foregroundColor: fg,
+                                  elevation: isDark ? 0 : null,
+                                ),
+                                child: saving
+                                    ? SizedBox(
+                                        width: 22,
+                                        height: 22,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(fg),
+                                        ),
+                                      )
+                                    : Text(
+                                        wallet == null
+                                            ? ctx.tr('wal_mgmt_create_btn')
+                                            : ctx.tr('cat_mgmt_save_changes'),
+                                        style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                              );
+                            },
                           ),
                         ),
                       ),
@@ -694,208 +753,306 @@ class _AssetsHero extends StatelessWidget {
         subtotals.values.fold<double>(0, (a, v) => a + (v > 0 ? v : 0));
     final isLarge = totalAssets.abs() >= 1e9;
 
+    final isDark = context.isDarkMode;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF1F6F8B), Color(0xFF134A5D)],
+          colors: isDark
+              ? const [
+                  Color(0xFF0A3244),
+                  Color(0xFF0E1D3B),
+                  Color(0xFF1A143A),
+                ]
+              : const [Color(0xFF1F6F8B), Color(0xFF134A5D)],
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.25),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: isDark
+            ? Border.all(
+                color: AppColors.neonCyan.withValues(alpha: 0.34),
+                width: 1.15,
+              )
+            : null,
+        boxShadow: isDark
+            ? AppColors.heroShadow(isDark: true)
+            : [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.25),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.account_balance_wallet_rounded,
-                        size: 16,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        context.tr('wallet_total_assets'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.95),
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                          letterSpacing: 0.6,
-                        ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: Stack(
+          children: [
+            if (isDark) ...[
+              Positioned(
+                top: -40,
+                right: -30,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 140,
+                    height: 140,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          AppColors.neonCyan.withValues(alpha: 0.22),
+                          Colors.transparent,
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 140),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.layers_rounded,
-                          color: Colors.white,
-                          size: 12,
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          context.tr('wallet_in_use',
-                              params: {'count': '$walletCount'}),
-                          maxLines: 1,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
+              Positioned(
+                bottom: -46,
+                left: -24,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 130,
+                    height: 130,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          AppColors.violetGlow.withValues(alpha: 0.20),
+                          Colors.transparent,
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 16),
-          Text(
-            context.tr('wallet_total_balance_sub'),
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.8),
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 5),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              isLarge
-                  ? AppFormatters.compactCurrency(totalAssets)
-                  : AppFormatters.currency(totalAssets),
-              style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 30,
-                color: Colors.white,
-                letterSpacing: -0.6,
-              ),
-            ),
-          ),
-          if (isLarge) ...[
-            const SizedBox(height: 2),
-            Text(
-              context.tr('wal_mgmt_detail_amount',
-                  params: {'amount': AppFormatters.currency(totalAssets)}),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.white.withValues(alpha: 0.75),
-                fontWeight: FontWeight.w500,
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? AppColors.neonCyan.withValues(alpha: 0.16)
+                                    : Colors.white.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(10),
+                                border: isDark
+                                    ? Border.all(
+                                        color: AppColors.neonCyan
+                                            .withValues(alpha: 0.36),
+                                      )
+                                    : null,
+                              ),
+                              child: Icon(
+                                Icons.account_balance_wallet_rounded,
+                                size: 16,
+                                color:
+                                    isDark ? AppColors.neonCyan : Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                context.tr('wallet_total_assets'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.95),
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                  letterSpacing: 0.6,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 140),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? AppColors.darkBackground
+                                    .withValues(alpha: 0.45)
+                                : Colors.white.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(20),
+                            border: isDark
+                                ? Border.all(
+                                    color: AppColors.neonCyan
+                                        .withValues(alpha: 0.32),
+                                  )
+                                : null,
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.layers_rounded,
+                                  color: isDark
+                                      ? AppColors.neonCyan
+                                      : Colors.white,
+                                  size: 12,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  context.tr('wallet_in_use',
+                                      params: {'count': '$walletCount'}),
+                                  maxLines: 1,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    context.tr('wallet_total_balance_sub'),
+                    style: TextStyle(
+                      color: isDark
+                          ? AppColors.darkTextSecondary
+                          : Colors.white.withValues(alpha: 0.8),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      isLarge
+                          ? AppFormatters.compactCurrency(totalAssets)
+                          : AppFormatters.currency(totalAssets),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 30,
+                        color: Colors.white,
+                        letterSpacing: -0.6,
+                      ),
+                    ),
+                  ),
+                  if (isLarge) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      context.tr('wal_mgmt_detail_amount', params: {
+                        'amount': AppFormatters.currency(totalAssets)
+                      }),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.white.withValues(alpha: 0.75),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppColors.darkBackground.withValues(alpha: 0.44)
+                          : Colors.white.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: isDark
+                          ? Border.all(
+                              color: Colors.white.withValues(alpha: 0.10),
+                            )
+                          : null,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Thanh cơ cấu tài sản theo loại ví
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: SizedBox(
+                            height: 8,
+                            child: positiveSum <= 0
+                                ? Container(
+                                    color: Colors.white.withValues(alpha: 0.2))
+                                : Row(
+                                    children: [
+                                      for (final e in subtotals.entries)
+                                        if (e.value > 0)
+                                          Expanded(
+                                            flex: ((e.value / positiveSum) *
+                                                    1000)
+                                                .round()
+                                                .clamp(1, 1000),
+                                            child: Container(
+                                              margin: const EdgeInsets.only(
+                                                  right: 2),
+                                              color: e.key.onDarkColor,
+                                            ),
+                                          ),
+                                    ],
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 16,
+                          runSpacing: 8,
+                          children: [
+                            for (final e in subtotals.entries)
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      color: e.key.onDarkColor,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    positiveSum > 0 && e.value > 0
+                                        ? '${e.key.label} ${((e.value / positiveSum) * 100).round()}%'
+                                        : e.key.label,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color:
+                                          Colors.white.withValues(alpha: 0.92),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Thanh cơ cấu tài sản theo loại ví
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: SizedBox(
-                    height: 8,
-                    child: positiveSum <= 0
-                        ? Container(color: Colors.white.withValues(alpha: 0.2))
-                        : Row(
-                            children: [
-                              for (final e in subtotals.entries)
-                                if (e.value > 0)
-                                  Expanded(
-                                    flex: ((e.value / positiveSum) * 1000)
-                                        .round()
-                                        .clamp(1, 1000),
-                                    child: Container(
-                                      margin: const EdgeInsets.only(right: 2),
-                                      color: e.key.onDarkColor,
-                                    ),
-                                  ),
-                            ],
-                          ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 8,
-                  children: [
-                    for (final e in subtotals.entries)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: e.key.onDarkColor,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            positiveSum > 0 && e.value > 0
-                                ? '${e.key.label} ${((e.value / positiveSum) * 100).round()}%'
-                                : e.key.label,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.white.withValues(alpha: 0.9),
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -915,6 +1072,8 @@ class _GroupHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = context.isDarkMode;
+    final accent = isDark ? style.onDarkColor : style.color;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
       child: Row(
@@ -923,8 +1082,16 @@ class _GroupHeader extends StatelessWidget {
             width: 4,
             height: 16,
             decoration: BoxDecoration(
-              color: style.color,
+              color: accent,
               borderRadius: BorderRadius.circular(2),
+              boxShadow: isDark
+                  ? [
+                      BoxShadow(
+                        color: accent.withValues(alpha: 0.45),
+                        blurRadius: 6,
+                      ),
+                    ]
+                  : null,
             ),
           ),
           const SizedBox(width: 8),
@@ -944,9 +1111,12 @@ class _GroupHeader extends StatelessWidget {
             AppFormatters.compactCurrency(subtotal, unit: '₫'),
             style: TextStyle(
               fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color:
-                  subtotal < 0 ? AppColors.expense : context.appTextSecondary,
+              fontWeight: FontWeight.w700,
+              color: subtotal < 0
+                  ? context.appExpense
+                  : (isDark
+                      ? AppColors.darkTextPrimary
+                      : context.appTextSecondary),
             ),
           ),
         ],
@@ -963,6 +1133,7 @@ class _EmptyWallets extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = context.isDarkMode;
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -975,13 +1146,28 @@ class _EmptyWallets extends StatelessWidget {
                 width: 72,
                 height: 72,
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withAlpha(24),
+                  color:
+                      context.appAccent.withValues(alpha: isDark ? 0.14 : 0.10),
                   shape: BoxShape.circle,
+                  border: isDark
+                      ? Border.all(
+                          color: context.appAccent.withValues(alpha: 0.36),
+                          width: 1.2,
+                        )
+                      : null,
+                  boxShadow: isDark
+                      ? [
+                          BoxShadow(
+                            color: context.appAccent.withValues(alpha: 0.18),
+                            blurRadius: 22,
+                          ),
+                        ]
+                      : null,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.account_balance_wallet_rounded,
                   size: 34,
-                  color: AppColors.primary,
+                  color: context.appAccent,
                 ),
               ),
               const SizedBox(height: 18),
@@ -1006,10 +1192,15 @@ class _EmptyWallets extends StatelessWidget {
                 child: ElevatedButton.icon(
                   onPressed: onAdd,
                   icon: const Icon(Icons.add_rounded),
-                  label: Text(context.tr('wal_mgmt_empty_btn')),
+                  label: Text(
+                    context.tr('wal_mgmt_empty_btn'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
+                    backgroundColor: context.appAccent,
+                    foregroundColor:
+                        isDark ? AppColors.darkBackground : Colors.white,
+                    elevation: isDark ? 0 : null,
                   ),
                 ),
               ),

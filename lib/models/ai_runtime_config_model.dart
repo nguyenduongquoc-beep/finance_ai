@@ -319,7 +319,7 @@ LƯU Ý: Tuyệt đối không kết luận gian lận, không tư vấn đầu 
 ''';
 
   static const String defaultOcrExtraHints = '''
-Ưu tiên dòng "Tổng cộng", "Thành tiền", "Tổng thanh toán", "Total". Không lấy nhầm dòng "Tiền khách đưa" hoặc "Tiền thừa". Nhận diện rõ phương thức thanh toán (Tiền mặt, MoMo, ZaloPay, VNPay, VietQR hoặc tên ngân hàng).
+Ưu tiên dòng "Tổng cộng", "Thành tiền", "Tổng thanh toán", "Total". Không lấy nhầm dòng "Tiền khách đưa", "Tiền thừa" hoặc "Số dư cuối" trên thông báo ngân hàng. Với ảnh chuyển khoản, phân biệt rõ ngân hàng nguồn (từ app/thông báo trừ tiền) với ngân hàng thụ hưởng ("Tại: ..."), và trích xuất đầy đủ nội dung chuyển khoản + mã tham chiếu.
 ''';
 
   final int version;
@@ -1186,12 +1186,19 @@ const Map<String, List<String>> kProtectedBuiltInExpenseKeywords = {
   ],
   'giao duc': [
     'hoc phi',
+    'hocphi',
+    'dai hoc',
+    'cao dang',
+    'sinh vien',
     'sach',
+    'nha sach',
     'khoa hoc',
     'giao duc',
     'truong hoc',
     'hoc tap',
     'hoc tieng anh',
+    'hoc ky',
+    'tuition',
   ],
 };
 

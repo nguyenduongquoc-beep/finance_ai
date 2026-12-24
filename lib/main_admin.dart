@@ -7,10 +7,10 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'admin_web/screens/admin_login_screen.dart';
 import 'admin_web/screens/admin_web_shell_screen.dart';
+import 'admin_web/widgets/admin_governance_widgets.dart';
 import 'firebase_options.dart';
 import 'l10n/app_localizations.dart';
 import 'services/language_controller.dart';
-import 'utils/constants.dart';
 
 /// ============================================================================
 /// ENTRYPOINT DÀNH RIÊNG CHO TRANG QUẢN TRỊ WEB (ADMIN WEB PORTAL)
@@ -64,22 +64,22 @@ class FinanceAiAdminWebApp extends StatelessWidget {
   const FinanceAiAdminWebApp({super.key});
 
   static ThemeData _buildAdminWebTheme() {
-    const background = AppColors.slate100;
+    const background = AdminColors.canvasBackground;
     const surface = Colors.white;
-    const border = AppColors.slate200;
-    const textPrimary = AppColors.fixedLightTextPrimary;
-    const textSecondary = AppColors.fixedLightTextSecondary;
-    const accent = AppColors.primary;
+    const border = AdminColors.cardBorder;
+    const textPrimary = AdminColors.inkPrimary;
+    const textSecondary = AdminColors.inkSecondary;
+    const accent = AdminColors.blue;
 
     final scheme = const ColorScheme.light().copyWith(
       primary: accent,
       onPrimary: Colors.white,
-      secondary: accent,
+      secondary: AdminColors.indigo,
       onSecondary: Colors.white,
-      error: AppColors.expense,
+      error: AdminColors.crimson,
       surface: background,
       onSurface: textPrimary,
-      outline: AppColors.slate300,
+      outline: border,
       outlineVariant: border,
     );
 
@@ -87,11 +87,11 @@ class FinanceAiAdminWebApp extends StatelessWidget {
         .apply(bodyColor: textPrimary, displayColor: textPrimary);
 
     final controlShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppColors.radiusControl),
+      borderRadius: BorderRadius.circular(11),
     );
     OutlineInputBorder inputBorder(Color color, [double width = 1]) =>
         OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppColors.radiusControl),
+          borderRadius: BorderRadius.circular(11),
           borderSide: BorderSide(color: color, width: width),
         );
 
@@ -104,16 +104,16 @@ class FinanceAiAdminWebApp extends StatelessWidget {
       dividerColor: border,
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: surface,
+        fillColor: AdminColors.subtleSurface,
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        hintStyle: GoogleFonts.inter(color: textSecondary, fontSize: 13.5),
+        hintStyle: GoogleFonts.inter(color: AdminColors.inkMuted, fontSize: 13.5),
         labelStyle: GoogleFonts.inter(color: textSecondary, fontSize: 13.5),
         border: inputBorder(border),
         enabledBorder: inputBorder(border),
         focusedBorder: inputBorder(accent, 1.5),
-        errorBorder: inputBorder(AppColors.expense),
-        focusedErrorBorder: inputBorder(AppColors.expense, 1.5),
+        errorBorder: inputBorder(AdminColors.crimson),
+        focusedErrorBorder: inputBorder(AdminColors.crimson, 1.5),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -128,6 +128,7 @@ class FinanceAiAdminWebApp extends StatelessWidget {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          backgroundColor: surface,
           foregroundColor: textPrimary,
           side: const BorderSide(color: border, width: 1),
           shape: controlShape,

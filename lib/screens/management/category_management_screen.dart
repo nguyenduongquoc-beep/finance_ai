@@ -59,21 +59,22 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
     final now = DateTime.now();
     final monthStart = DateTime(now.year, now.month, 1);
 
+    final isDark = context.isDarkMode;
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: context.appBackground,
       appBar: AppBar(
         title: Text(context.tr('cat_mgmt_title')),
         elevation: 0,
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 3,
+        backgroundColor: context.appAccent,
+        foregroundColor: isDark ? AppColors.darkBackground : Colors.white,
+        elevation: isDark ? 0 : 3,
         onPressed: () => _showCategorySheet(context, uid),
         icon: const Icon(Icons.add_rounded),
         label: Text(context.tr('bud_set_add_cat_btn'),
-            style: const TextStyle(fontWeight: FontWeight.w600)),
+            style: const TextStyle(fontWeight: FontWeight.w700)),
       ),
       body: StreamBuilder<List<Category>>(
         stream: _firestoreService.streamCategories(uid),
@@ -82,8 +83,8 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
             return StreamErrorWidget(error: catSnap.error.toString());
           final allCategories = catSnap.data ?? [];
           if (!catSnap.hasData)
-            return const Center(
-                child: CircularProgressIndicator(color: AppColors.primary));
+            return Center(
+                child: CircularProgressIndicator(color: context.appAccent));
 
           final expenseCategories =
               allCategories.where((c) => c.type == 'expense').toList();
@@ -127,6 +128,10 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                       decoration: BoxDecoration(
                         color: context.appInputFill,
                         borderRadius: BorderRadius.circular(14),
+                        border: isDark
+                            ? Border.all(
+                                color: Colors.white.withValues(alpha: 0.08))
+                            : null,
                       ),
                       child: Row(
                         children: [
@@ -135,7 +140,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                               label: context.tr('common_expense'),
                               count: expenseCategories.length,
                               isSelected: _selectedType == 'expense',
-                              activeColor: AppColors.expense,
+                              activeColor: context.appExpense,
                               onTap: () =>
                                   setState(() => _selectedType = 'expense'),
                             ),
@@ -145,7 +150,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                               label: context.tr('common_income'),
                               count: incomeCategories.length,
                               isSelected: _selectedType == 'income',
-                              activeColor: AppColors.income,
+                              activeColor: context.appIncome,
                               onTap: () =>
                                   setState(() => _selectedType = 'income'),
                             ),
@@ -199,27 +204,42 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
     required int categoryCount,
     required double totalAmount,
   }) {
+    final isDark = context.isDarkMode;
     final isExpense = type == 'expense';
     final label = isExpense
         ? context.tr('cat_mgmt_total_expense')
         : context.tr('cat_mgmt_total_income');
-    final themeColor =
-        isExpense ? const Color(0xFFC0453A) : const Color(0xFF2E8B57);
+    final themeColor = isExpense ? context.appExpense : context.appIncome;
 
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: context.appCard,
+        color: isDark ? null : context.appCard,
+        gradient: isDark
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  const Color(0xFF15223D).withValues(alpha: 0.88),
+                  const Color(0xFF0C1426).withValues(alpha: 0.94),
+                ],
+              )
+            : null,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: context.appBorder),
-        boxShadow: [
-          BoxShadow(
-            color:
-                Colors.black.withValues(alpha: context.isDarkMode ? 0.2 : 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: Border.all(
+          color: isDark
+              ? themeColor.withValues(alpha: 0.30)
+              : context.appBorder,
+        ),
+        boxShadow: isDark
+            ? AppColors.cardShadow(context)
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.03),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
       ),
       child: Row(
         children: [
@@ -227,9 +247,22 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
             width: 48,
             height: 48,
             decoration: BoxDecoration(
-              color: themeColor.withValues(
-                  alpha: context.isDarkMode ? 0.25 : 0.12),
+              color: themeColor.withValues(alpha: isDark ? 0.18 : 0.12),
               borderRadius: BorderRadius.circular(14),
+              border: isDark
+                  ? Border.all(
+                      color: themeColor.withValues(alpha: 0.42),
+                      width: 1.15,
+                    )
+                  : null,
+              boxShadow: isDark
+                  ? [
+                      BoxShadow(
+                        color: themeColor.withValues(alpha: 0.22),
+                        blurRadius: 12,
+                      ),
+                    ]
+                  : null,
             ),
             child: Icon(
               isExpense
@@ -275,8 +308,13 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: context.appInputFill,
+                color: isDark
+                    ? themeColor.withValues(alpha: 0.14)
+                    : context.appInputFill,
                 borderRadius: BorderRadius.circular(12),
+                border: isDark
+                    ? Border.all(color: themeColor.withValues(alpha: 0.30))
+                    : null,
               ),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
@@ -286,8 +324,8 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                   maxLines: 1,
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: context.appTextSecondary,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? themeColor : context.appTextSecondary,
                   ),
                 ),
               ),
@@ -305,6 +343,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
     required Color activeColor,
     required VoidCallback onTap,
   }) {
+    final isDark = context.isDarkMode;
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
@@ -312,14 +351,22 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
         duration: const Duration(milliseconds: 200),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: isSelected ? context.appCard : Colors.transparent,
+          color: isSelected
+              ? (isDark ? AppColors.darkCard : context.appCard)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(11),
+          border: isSelected && isDark
+              ? Border.all(
+                  color: activeColor.withValues(alpha: 0.45),
+                  width: 1.1,
+                )
+              : null,
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: Colors.black
-                        .withValues(alpha: context.isDarkMode ? 0.3 : 0.05),
-                    blurRadius: 6,
+                    color: (isDark ? activeColor : Colors.black)
+                        .withValues(alpha: isDark ? 0.16 : 0.05),
+                    blurRadius: isDark ? 10 : 6,
                     offset: const Offset(0, 2),
                   ),
                 ]
@@ -352,9 +399,10 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? activeColor.withValues(
-                          alpha: context.isDarkMode ? 0.25 : 0.12)
-                      : context.appBorder.withValues(alpha: 0.4),
+                      ? activeColor.withValues(alpha: isDark ? 0.22 : 0.12)
+                      : (isDark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : context.appBorder.withValues(alpha: 0.4)),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
@@ -381,7 +429,15 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
     required List<Category> allCategoriesInType,
     required String uid,
   }) {
-    final catColor = Color(category.color);
+    final isDark = context.isDarkMode;
+    final rawColor = Color(category.color);
+    final hsl = HSLColor.fromColor(rawColor);
+    final catColor = isDark && hsl.lightness < 0.62
+        ? hsl.withLightness(0.66).toColor()
+        : rawColor;
+    final badgeColor = category.isEssential
+        ? context.appAccent
+        : (isDark ? AppColors.goldGlow : AppColors.warning);
 
     return AppCard(
       margin: const EdgeInsets.only(bottom: 10),
@@ -396,9 +452,22 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: catColor.withValues(
-                      alpha: context.isDarkMode ? 0.25 : 0.14),
+                  color: catColor.withValues(alpha: isDark ? 0.18 : 0.14),
                   borderRadius: BorderRadius.circular(14),
+                  border: isDark
+                      ? Border.all(
+                          color: catColor.withValues(alpha: 0.40),
+                          width: 1.1,
+                        )
+                      : null,
+                  boxShadow: isDark
+                      ? [
+                          BoxShadow(
+                            color: catColor.withValues(alpha: 0.18),
+                            blurRadius: 10,
+                          ),
+                        ]
+                      : null,
                 ),
                 child: Icon(categoryIconData(category.icon),
                     color: catColor, size: 22),
@@ -451,10 +520,14 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 7, vertical: 2),
                               decoration: BoxDecoration(
-                                color: category.isEssential
-                                    ? AppColors.primary.withValues(alpha: 0.14)
-                                    : AppColors.warning.withValues(alpha: 0.14),
+                                color: badgeColor.withValues(
+                                    alpha: isDark ? 0.16 : 0.14),
                                 borderRadius: BorderRadius.circular(6),
+                                border: isDark
+                                    ? Border.all(
+                                        color:
+                                            badgeColor.withValues(alpha: 0.36))
+                                    : null,
                               ),
                               child: Text(
                                 category.isEssential
@@ -463,9 +536,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                                 style: TextStyle(
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w600,
-                                  color: category.isEssential
-                                      ? AppColors.primary
-                                      : AppColors.warning,
+                                  color: badgeColor,
                                 ),
                               ),
                             ),
@@ -522,11 +593,11 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                     value: 'delete',
                     child: Row(
                       children: [
-                        const Icon(Icons.delete_outline_rounded,
-                            size: 18, color: AppColors.expense),
+                        Icon(Icons.delete_outline_rounded,
+                            size: 18, color: ctx.appExpense),
                         const SizedBox(width: 8),
                         Text(ctx.tr('cat_mgmt_delete_cat'),
-                            style: const TextStyle(color: AppColors.expense)),
+                            style: TextStyle(color: ctx.appExpense)),
                       ],
                     ),
                   ),
@@ -546,7 +617,9 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                       child: LinearProgressIndicator(
                         value: shareOfTotal,
                         minHeight: 5,
-                        backgroundColor: context.appInputFill,
+                        backgroundColor: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : context.appInputFill,
                         valueColor: AlwaysStoppedAnimation<Color>(catColor),
                       ),
                     ),
@@ -570,6 +643,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
   }
 
   Widget _buildEmptyState(BuildContext context, String type, String uid) {
+    final isDark = context.isDarkMode;
     final label = type == 'expense'
         ? context.tr('cat_mgmt_type_exp_lower')
         : context.tr('cat_mgmt_type_inc_lower');
@@ -585,11 +659,25 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                 width: 72,
                 height: 72,
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.12),
+                  color: context.appAccent.withValues(alpha: isDark ? 0.14 : 0.12),
                   shape: BoxShape.circle,
+                  border: isDark
+                      ? Border.all(
+                          color: context.appAccent.withValues(alpha: 0.36),
+                          width: 1.2,
+                        )
+                      : null,
+                  boxShadow: isDark
+                      ? [
+                          BoxShadow(
+                            color: context.appAccent.withValues(alpha: 0.18),
+                            blurRadius: 22,
+                          ),
+                        ]
+                      : null,
                 ),
-                child: const Icon(Icons.category_rounded,
-                    size: 36, color: AppColors.primary),
+                child: Icon(Icons.category_rounded,
+                    size: 36, color: context.appAccent),
               ),
               const SizedBox(height: 16),
               Text(
@@ -610,10 +698,15 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
               ElevatedButton.icon(
                 onPressed: () => _showCategorySheet(context, uid),
                 icon: const Icon(Icons.add_rounded),
-                label: Text(context.tr('bud_set_add_cat_btn')),
+                label: Text(
+                  context.tr('bud_set_add_cat_btn'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
+                  backgroundColor: context.appAccent,
+                  foregroundColor:
+                      isDark ? AppColors.darkBackground : Colors.white,
+                  elevation: isDark ? 0 : null,
                 ),
               ),
             ],
@@ -652,7 +745,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                 TextButton(
                   onPressed: () => Navigator.pop(ctx, true),
                   child: Text(ctx.tr('common_delete'),
-                      style: const TextStyle(color: AppColors.expense)),
+                      style: TextStyle(color: ctx.appExpense)),
                 ),
               ],
             );
@@ -731,7 +824,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                 TextButton(
                   onPressed: () => Navigator.pop(ctx, true),
                   child: Text(ctx.tr('cat_mgmt_del_transfer_btn'),
-                      style: const TextStyle(color: AppColors.expense)),
+                      style: TextStyle(color: ctx.appExpense)),
                 ),
               ],
             ),
@@ -785,9 +878,13 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: context.appCard,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      backgroundColor:
+          context.isDarkMode ? AppColors.darkSurface : context.appCard,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        side: context.isDarkMode
+            ? BorderSide(color: Colors.white.withValues(alpha: 0.12))
+            : BorderSide.none,
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
@@ -888,7 +985,9 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: context.appBorder,
+                        color: context.isDarkMode
+                            ? Colors.white.withValues(alpha: 0.22)
+                            : context.appBorder,
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -897,17 +996,33 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                   // Live Preview Header
                   Row(
                     children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        width: 52,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: selectedColor.withValues(
-                              alpha: context.isDarkMode ? 0.3 : 0.16),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Icon(categoryIconData(selectedIcon),
-                            color: selectedColor, size: 28),
+                      Builder(
+                        builder: (context) {
+                          final isDark = context.isDarkMode;
+                          final hsl = HSLColor.fromColor(selectedColor);
+                          final previewColor = isDark && hsl.lightness < 0.62
+                              ? hsl.withLightness(0.66).toColor()
+                              : selectedColor;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            width: 52,
+                            height: 52,
+                            decoration: BoxDecoration(
+                              color: previewColor.withValues(
+                                  alpha: isDark ? 0.18 : 0.16),
+                              borderRadius: BorderRadius.circular(16),
+                              border: isDark
+                                  ? Border.all(
+                                      color:
+                                          previewColor.withValues(alpha: 0.45),
+                                      width: 1.2,
+                                    )
+                                  : null,
+                            ),
+                            child: Icon(categoryIconData(selectedIcon),
+                                color: previewColor, size: 28),
+                          );
+                        },
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -955,13 +1070,26 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                           child: ChoiceChip(
                             showCheckmark: false,
                             selected: type == 'expense',
-                            selectedColor: AppColors.expense,
+                            backgroundColor: context.isDarkMode
+                                ? AppColors.darkInputFill
+                                : null,
+                            selectedColor: context.appExpense,
+                            side: BorderSide(
+                              color: type == 'expense'
+                                  ? context.appExpense
+                                  : (context.isDarkMode
+                                      ? Colors.white.withValues(alpha: 0.14)
+                                      : context.appBorder),
+                            ),
                             label:
                                 Center(child: Text(ctx.tr('common_expense'))),
                             labelStyle: TextStyle(
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
                               color: type == 'expense'
-                                  ? Colors.white
+                                  ? (context.appExpense.computeLuminance() >
+                                          0.45
+                                      ? AppColors.darkBackground
+                                      : Colors.white)
                                   : context.appTextPrimary,
                             ),
                             onSelected: (_) =>
@@ -973,12 +1101,24 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                           child: ChoiceChip(
                             showCheckmark: false,
                             selected: type == 'income',
-                            selectedColor: AppColors.income,
+                            backgroundColor: context.isDarkMode
+                                ? AppColors.darkInputFill
+                                : null,
+                            selectedColor: context.appIncome,
+                            side: BorderSide(
+                              color: type == 'income'
+                                  ? context.appIncome
+                                  : (context.isDarkMode
+                                      ? Colors.white.withValues(alpha: 0.14)
+                                      : context.appBorder),
+                            ),
                             label: Center(child: Text(ctx.tr('common_income'))),
                             labelStyle: TextStyle(
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
                               color: type == 'income'
-                                  ? Colors.white
+                                  ? (context.appIncome.computeLuminance() > 0.24
+                                      ? AppColors.darkBackground
+                                      : Colors.white)
                                   : context.appTextPrimary,
                             ),
                             onSelected: (_) =>
@@ -1030,14 +1170,26 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                           child: ChoiceChip(
                             showCheckmark: false,
                             selected: isEssential,
-                            selectedColor: AppColors.primary,
+                            backgroundColor: context.isDarkMode
+                                ? AppColors.darkInputFill
+                                : null,
+                            selectedColor: context.appAccent,
+                            side: BorderSide(
+                              color: isEssential
+                                  ? context.appAccent
+                                  : (context.isDarkMode
+                                      ? Colors.white.withValues(alpha: 0.14)
+                                      : context.appBorder),
+                            ),
                             label: Center(
                                 child: Text(ctx.tr('cat_mgmt_essential_full'))),
                             labelStyle: TextStyle(
                               fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
                               color: isEssential
-                                  ? Colors.white
+                                  ? (context.isDarkMode
+                                      ? AppColors.darkBackground
+                                      : Colors.white)
                                   : context.appTextPrimary,
                             ),
                             onSelected: (_) =>
@@ -1049,14 +1201,30 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                           child: ChoiceChip(
                             showCheckmark: false,
                             selected: !isEssential,
-                            selectedColor: AppColors.warning,
+                            backgroundColor: context.isDarkMode
+                                ? AppColors.darkInputFill
+                                : null,
+                            selectedColor: context.isDarkMode
+                                ? AppColors.goldGlow
+                                : AppColors.warning,
+                            side: BorderSide(
+                              color: !isEssential
+                                  ? (context.isDarkMode
+                                      ? AppColors.goldGlow
+                                      : AppColors.warning)
+                                  : (context.isDarkMode
+                                      ? Colors.white.withValues(alpha: 0.14)
+                                      : context.appBorder),
+                            ),
                             label: Center(
                                 child: Text(ctx.tr('cat_mgmt_flexible_full'))),
                             labelStyle: TextStyle(
                               fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
                               color: !isEssential
-                                  ? Colors.white
+                                  ? (context.isDarkMode
+                                      ? AppColors.darkBackground
+                                      : Colors.white)
                                   : context.appTextPrimary,
                             ),
                             onSelected: (_) =>
@@ -1085,6 +1253,11 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                       itemBuilder: (ctx, i) {
                         final iconKey = _iconKeys[i];
                         final isSelected = selectedIcon == iconKey;
+                        final isDark = ctx.isDarkMode;
+                        final hsl = HSLColor.fromColor(selectedColor);
+                        final displayColor = isDark && hsl.lightness < 0.62
+                            ? hsl.withLightness(0.66).toColor()
+                            : selectedColor;
 
                         return InkWell(
                           onTap: () =>
@@ -1095,22 +1268,24 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                             height: 48,
                             decoration: BoxDecoration(
                               color: isSelected
-                                  ? selectedColor.withValues(
-                                      alpha: context.isDarkMode ? 0.35 : 0.18)
-                                  : context.appInputFill,
+                                  ? displayColor.withValues(
+                                      alpha: isDark ? 0.24 : 0.18)
+                                  : ctx.appInputFill,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: isSelected
-                                    ? selectedColor
-                                    : context.appBorder,
-                                width: isSelected ? 2 : 1,
+                                    ? displayColor
+                                    : (isDark
+                                        ? Colors.white.withValues(alpha: 0.12)
+                                        : ctx.appBorder),
+                                width: isSelected ? 1.8 : 1,
                               ),
                             ),
                             child: Icon(
                               categoryIconData(iconKey),
                               color: isSelected
-                                  ? selectedColor
-                                  : context.appTextSecondary,
+                                  ? displayColor
+                                  : ctx.appTextSecondary,
                               size: 22,
                             ),
                           ),
@@ -1159,8 +1334,13 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                                 : null,
                           ),
                           child: isSelected
-                              ? const Icon(Icons.check_rounded,
-                                  color: Colors.white, size: 20)
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  color: c.computeLuminance() > 0.24
+                                      ? AppColors.darkBackground
+                                      : Colors.white,
+                                  size: 20,
+                                )
                               : null,
                         ),
                       );
@@ -1177,7 +1357,15 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                                 isSaving ? null : () => Navigator.pop(ctx),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: context.appTextPrimary,
-                              side: BorderSide(color: context.appBorder),
+                              backgroundColor: context.isDarkMode
+                                  ? AppColors.darkInputFill
+                                      .withValues(alpha: 0.65)
+                                  : null,
+                              side: BorderSide(
+                                color: context.isDarkMode
+                                    ? Colors.white.withValues(alpha: 0.18)
+                                    : context.appBorder,
+                              ),
                             ),
                             child: Text(ctx.tr('common_cancel'),
                                 style: const TextStyle(
@@ -1190,30 +1378,39 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                         flex: 2,
                         child: SizedBox(
                           height: 50,
-                          child: ElevatedButton(
-                            onPressed: isSaving ? null : submit,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primary,
-                              foregroundColor: Colors.white,
-                            ),
-                            child: isSaving
-                                ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                          Colors.white),
-                                    ),
-                                  )
-                                : Text(
-                                    category == null
-                                        ? ctx.tr('cat_mgmt_create_btn')
-                                        : ctx.tr('cat_mgmt_save_changes'),
-                                    style: const TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w600),
-                                  ),
+                          child: Builder(
+                            builder: (context) {
+                              final isDark = context.isDarkMode;
+                              final fg = isDark
+                                  ? AppColors.darkBackground
+                                  : Colors.white;
+                              return ElevatedButton(
+                                onPressed: isSaving ? null : submit,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: context.appAccent,
+                                  foregroundColor: fg,
+                                  elevation: isDark ? 0 : null,
+                                ),
+                                child: isSaving
+                                    ? SizedBox(
+                                        width: 22,
+                                        height: 22,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(fg),
+                                        ),
+                                      )
+                                    : Text(
+                                        category == null
+                                            ? ctx.tr('cat_mgmt_create_btn')
+                                            : ctx.tr('cat_mgmt_save_changes'),
+                                        style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                              );
+                            },
                           ),
                         ),
                       ),

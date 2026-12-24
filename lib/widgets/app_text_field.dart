@@ -10,6 +10,9 @@ class AppTextField extends StatelessWidget {
   final Widget? suffixIcon;
   final bool obscureText;
   final TextInputType? keyboardType;
+  final TextInputAction? textInputAction;
+  final Iterable<String>? autofillHints;
+  final ValueChanged<String>? onFieldSubmitted;
   final List<TextInputFormatter>? inputFormatters;
   final String? Function(String?)? validator;
   final ValueChanged<String>? onChanged;
@@ -26,6 +29,9 @@ class AppTextField extends StatelessWidget {
     this.suffixIcon,
     this.obscureText = false,
     this.keyboardType,
+    this.textInputAction,
+    this.autofillHints,
+    this.onFieldSubmitted,
     this.inputFormatters,
     this.validator,
     this.onChanged,
@@ -36,6 +42,15 @@ class AppTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = context.isDarkMode;
+    final labelColor =
+        isDark ? const Color(0xFFCBD5E1) : context.appTextSecondary;
+    final hintColor = isDark
+        ? AppColors.darkTextSecondary.withValues(alpha: 0.85)
+        : context.appTextSecondary.withAlpha(180);
+    final iconColor =
+        isDark ? const Color(0xFFCBD5E1) : context.appTextSecondary;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -45,7 +60,7 @@ class AppTextField extends StatelessWidget {
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
-              color: context.appTextSecondary,
+              color: labelColor,
             ),
           ),
           const SizedBox(height: 6),
@@ -54,6 +69,9 @@ class AppTextField extends StatelessWidget {
           controller: controller,
           obscureText: obscureText,
           keyboardType: keyboardType,
+          textInputAction: textInputAction,
+          autofillHints: autofillHints,
+          onFieldSubmitted: onFieldSubmitted,
           inputFormatters: inputFormatters,
           validator: validator,
           onChanged: onChanged,
@@ -69,10 +87,15 @@ class AppTextField extends StatelessWidget {
             hintText: hintText,
             hintStyle: TextStyle(
               fontSize: 14,
-              color: context.appTextSecondary.withAlpha(160),
+              color: hintColor,
+            ),
+            errorStyle: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: context.appExpense,
             ),
             prefixIcon: prefixIcon != null
-                ? Icon(prefixIcon, size: 20, color: context.appTextSecondary)
+                ? Icon(prefixIcon, size: 20, color: iconColor)
                 : null,
             suffixIcon: suffixIcon,
             fillColor: context.appInputFill,

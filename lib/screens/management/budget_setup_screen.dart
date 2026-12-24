@@ -188,9 +188,13 @@ class _BudgetSetupScreenState extends State<BudgetSetupScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: context.appCard,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      backgroundColor:
+          context.isDarkMode ? AppColors.darkSurface : context.appCard,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        side: context.isDarkMode
+            ? BorderSide(color: Colors.white.withValues(alpha: 0.12))
+            : BorderSide.none,
       ),
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
@@ -420,11 +424,27 @@ class _BudgetSetupScreenState extends State<BudgetSetupScreen> {
               width: 72,
               height: 72,
               decoration: BoxDecoration(
-                color: AppColors.primary.withAlpha(24),
+                color: context.appAccent.withValues(
+                  alpha: context.isDarkMode ? 0.14 : 0.10,
+                ),
                 shape: BoxShape.circle,
+                border: context.isDarkMode
+                    ? Border.all(
+                        color: context.appAccent.withValues(alpha: 0.36),
+                        width: 1.2,
+                      )
+                    : null,
+                boxShadow: context.isDarkMode
+                    ? [
+                        BoxShadow(
+                          color: context.appAccent.withValues(alpha: 0.16),
+                          blurRadius: 20,
+                        ),
+                      ]
+                    : null,
               ),
-              child: const Icon(Icons.tune_rounded,
-                  size: 32, color: AppColors.primary),
+              child: Icon(Icons.tune_rounded,
+                  size: 32, color: context.appAccent),
             ),
             const SizedBox(height: 18),
             Text(
@@ -447,10 +467,20 @@ class _BudgetSetupScreenState extends State<BudgetSetupScreen> {
             OutlinedButton.icon(
               onPressed: _isSaving ? null : _copyPreviousMonthBudgets,
               icon: const Icon(Icons.copy_rounded, size: 18),
-              label: Text(context.tr('bud_set_copy_prev_btn')),
+              label: Text(
+                context.tr('bud_set_copy_prev_btn'),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
               style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.primary,
-                side: BorderSide(color: context.appBorder),
+                foregroundColor: context.appAccent,
+                backgroundColor: context.isDarkMode
+                    ? AppColors.darkInputFill.withValues(alpha: 0.6)
+                    : null,
+                side: BorderSide(
+                  color: context.isDarkMode
+                      ? context.appAccent.withValues(alpha: 0.45)
+                      : context.appBorder,
+                ),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                 shape: RoundedRectangleBorder(
@@ -468,16 +498,36 @@ class _BudgetSetupScreenState extends State<BudgetSetupScreen> {
     final cat = _allExpenseCategories
         .where((c) => c.categoryId == draft.categoryId)
         .firstOrNull;
+    final isDark = context.isDarkMode;
     final isDeleted = cat == null;
-    final color = cat != null ? Color(cat.color) : AppColors.slate500;
+    final rawColor = cat != null ? Color(cat.color) : AppColors.slate400;
+    final hsl = HSLColor.fromColor(rawColor);
+    final color = isDark && hsl.lightness < 0.62
+        ? hsl.withLightness(0.66).toColor()
+        : rawColor;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(14, 12, 6, 14),
       decoration: BoxDecoration(
-        color: context.appCard,
+        color: isDark ? null : context.appCard,
+        gradient: isDark
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  const Color(0xFF15223D).withValues(alpha: 0.86),
+                  const Color(0xFF0C1426).withValues(alpha: 0.92),
+                ],
+              )
+            : null,
         borderRadius: BorderRadius.circular(AppColors.radiusCard),
-        border: Border.all(color: context.appBorder),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : context.appBorder,
+        ),
+        boxShadow: isDark ? AppColors.cardShadow(context) : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -514,8 +564,8 @@ class _BudgetSetupScreenState extends State<BudgetSetupScreen> {
               ),
               IconButton(
                 tooltip: context.tr('bud_set_delete_tooltip'),
-                icon: const Icon(Icons.delete_outline_rounded,
-                    color: AppColors.expense),
+                icon: Icon(Icons.delete_outline_rounded,
+                    color: context.appExpense),
                 onPressed: () {
                   setState(() {
                     if (draft.budgetId != null) {
@@ -572,7 +622,7 @@ class _BudgetSetupScreenState extends State<BudgetSetupScreen> {
     );
 
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: context.appBackground,
       appBar: AppBar(
         title: Text(context.tr('bud_mgmt_setup_btn')),
         elevation: 0,
@@ -585,7 +635,7 @@ class _BudgetSetupScreenState extends State<BudgetSetupScreen> {
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(child: CircularProgressIndicator(color: context.appAccent))
           : Column(
               children: [
                 Padding(
@@ -628,10 +678,10 @@ class _BudgetSetupScreenState extends State<BudgetSetupScreen> {
                                     unit: '₫')
                               }),
                               maxLines: 1,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.primary,
+                                fontWeight: FontWeight.w700,
+                                color: context.appAccent,
                               ),
                             ),
                           ),
@@ -660,10 +710,15 @@ class _BudgetSetupScreenState extends State<BudgetSetupScreen> {
                   child: Container(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                     decoration: BoxDecoration(
-                      color: context.appCard,
+                      color: context.isDarkMode
+                          ? AppColors.darkSurface
+                          : context.appCard,
                       border: Border(
-                          top:
-                              BorderSide(color: context.appBorder, width: 0.5)),
+                          top: BorderSide(
+                              color: context.isDarkMode
+                                  ? Colors.white.withValues(alpha: 0.12)
+                                  : context.appBorder,
+                              width: context.isDarkMode ? 1 : 0.5)),
                     ),
                     child: Row(
                       children: [
@@ -673,20 +728,28 @@ class _BudgetSetupScreenState extends State<BudgetSetupScreen> {
                               minimumSize: const Size.fromHeight(50),
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 8),
+                              backgroundColor: context.isDarkMode
+                                  ? AppColors.darkInputFill
+                                      .withValues(alpha: 0.7)
+                                  : null,
                               shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12)),
-                              side: BorderSide(color: context.appBorder),
+                              side: BorderSide(
+                                color: context.isDarkMode
+                                    ? context.appAccent.withValues(alpha: 0.45)
+                                    : context.appBorder,
+                              ),
                             ),
                             onPressed: _addCategoryDialog,
-                            icon: const Icon(Icons.add,
-                                size: 20, color: AppColors.primary),
+                            icon: Icon(Icons.add,
+                                size: 20, color: context.appAccent),
                             label: FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Text(
                                 context.tr('bud_set_add_cat_btn'),
                                 maxLines: 1,
-                                style: const TextStyle(
-                                    color: AppColors.primary,
+                                style: TextStyle(
+                                    color: context.appAccent,
                                     fontWeight: FontWeight.w600),
                               ),
                             ),

@@ -219,6 +219,13 @@ class TransactionIntelligenceService {
       walletNameAliases: ['tpbank', 'tp bank', 'tien phong'],
     ),
     _PaymentProviderRule(
+      key: 'cake',
+      displayLabel: 'Cake',
+      walletType: 'bank',
+      receiptKeywords: ['cake by vpbank', 'ngan hang so cake', 'cake'],
+      walletNameAliases: ['cake'],
+    ),
+    _PaymentProviderRule(
       key: 'vpbank',
       displayLabel: 'VPBank',
       walletType: 'bank',
@@ -289,13 +296,6 @@ class TransactionIntelligenceService {
       walletNameAliases: ['eximbank', 'exim bank'],
     ),
     _PaymentProviderRule(
-      key: 'cake',
-      displayLabel: 'Cake',
-      walletType: 'bank',
-      receiptKeywords: ['cake by vpbank', 'ngan hang so cake', 'cake'],
-      walletNameAliases: ['cake'],
-    ),
-    _PaymentProviderRule(
       key: 'timo',
       displayLabel: 'Timo',
       walletType: 'bank',
@@ -362,6 +362,54 @@ class TransactionIntelligenceService {
     return withDiacritics;
   }
 
+  static const Set<String> _ambiguousRawProviderKeywords = {
+    'cake',
+    'tien phong',
+    'a chau',
+    'thinh vuong',
+    'phuong dong',
+    'nong nghiep',
+    'hang hai',
+    'lien viet',
+    'cong thuong',
+    'ngoai thuong',
+    'dau tu va phat trien',
+  };
+
+  static bool _hasBankPaymentContext(String normText) {
+    if (normText.isEmpty) return false;
+    const contextSignals = [
+      'ngan hang',
+      'bank',
+      'chuyen khoan',
+      'tai khoan',
+      'so tk',
+      'vietqr',
+      'thanh toan the',
+      'quet the',
+      'the atm',
+      'the tin dung',
+      'by vpbank',
+      'ngan hang so',
+      'thu huong',
+    ];
+    return contextSignals.any((sig) => _containsKeywordOrAlias(normText, sig));
+  }
+
+  static bool _matchesRawProviderKeyword(
+    String normRaw,
+    String combinedRaw,
+    String keyword,
+  ) {
+    if (_ambiguousRawProviderKeywords.contains(keyword)) {
+      if (normRaw.isEmpty || !_hasBankPaymentContext(normRaw)) {
+        return false;
+      }
+      return _containsKeywordOrAlias(normRaw, keyword);
+    }
+    return _containsKeywordOrAlias(combinedRaw, keyword);
+  }
+
   static bool _containsKeywordOrAlias(String text, String keyword) {
     if (text.isEmpty || keyword.isEmpty) return false;
     // Các từ viết tắt ngắn (<= 3 ký tự như mb, vcb, tcb, acb, vib, shb, msb, ocb, stb, ctg, pos, jcb)
@@ -370,6 +418,10 @@ class TransactionIntelligenceService {
       final pattern = RegExp(
         '(^|[^a-z0-9])${RegExp.escape(keyword)}(\$|[^a-z0-9])',
       );
+      return pattern.hasMatch(text);
+    }
+    if (keyword == 'cake') {
+      final pattern = RegExp(r'(^|[^a-z0-9])cake($|[^a-z0-9])');
       return pattern.hasMatch(text);
     }
     return text.contains(keyword);
@@ -491,9 +543,11 @@ class TransactionIntelligenceService {
       }
 
       // 2b. Kiểm tra các Ví điện tử / Ngân hàng cụ thể trong văn bản hóa đơn
+      //     (chặn từ khóa mơ hồ như "cake", "tien phong", "a chau"... nếu không có ngữ cảnh ngân hàng)
       for (final rule in _effectiveSpecificProviderRules()) {
-        if (rule.receiptKeywords
-            .any((kw) => _containsKeywordOrAlias(combinedRaw, kw))) {
+        if (rule.receiptKeywords.any(
+          (kw) => _matchesRawProviderKeyword(normRaw, combinedRaw, kw),
+        )) {
           return _resolveWalletFromRule(rule, validWallets);
         }
       }
@@ -515,7 +569,8 @@ class TransactionIntelligenceService {
       // 2e. Kiểm tra tên ví tùy chỉnh của người dùng trong văn bản hóa đơn
       for (final w in validWallets) {
         final wNorm = removeVietnameseDiacritics(w.walletName);
-        if (wNorm.length >= 3 && _containsKeywordOrAlias(combinedRaw, wNorm)) {
+        if (wNorm.length >= 3 &&
+            _matchesRawProviderKeyword(normRaw, combinedRaw, wNorm)) {
           return WalletSuggestion(
             walletId: w.walletId,
             walletName: w.walletName,
@@ -594,12 +649,15 @@ class TransactionIntelligenceService {
 
   /// Gợi ý danh mục cho giao dịch
   /// Thứ tự ưu tiên:
-  /// 1. Tên cửa hàng từ OCR (nếu có)
+  /// 0. Danh mục do Gemini gợi ý trực tiếp theo ngữ cảnh ảnh (nếu khớp danh mục của user)
+  /// 1. Tên cửa hàng & ngữ cảnh OCR (nếu có)
   /// 2. Từ khóa trong note
   /// 3. Lịch sử giao dịch tương tự cùng user
   CategorySuggestion suggestCategory({
     required String note,
     String? ocrMerchant,
+    String? ocrExtraContext,
+    String? aiSuggestedCategory,
     required List<Category> categories,
     required String transactionType, // income | expense
     List<AppTransaction>? userHistory,
@@ -612,36 +670,86 @@ class TransactionIntelligenceService {
       return CategorySuggestion.none();
     }
 
+    // 0. Ưu tiên gợi ý ngữ nghĩa trực tiếp từ Gemini nếu khớp chính xác danh mục hợp lệ của user
+    final normAiCat = aiSuggestedCategory != null
+        ? removeVietnameseDiacritics(aiSuggestedCategory)
+        : '';
+    if (normAiCat.isNotEmpty &&
+        normAiCat != 'null' &&
+        normAiCat != 'none') {
+      for (final cat in validCategories) {
+        for (final variant
+            in CategoryLocalizationHelper.allSearchVariants(cat.name)) {
+          final catNameNorm = removeVietnameseDiacritics(variant);
+          if (catNameNorm.isNotEmpty &&
+              (catNameNorm == normAiCat ||
+                  (normAiCat.length >= 4 &&
+                      (catNameNorm.contains(normAiCat) ||
+                          normAiCat.contains(catNameNorm))))) {
+            final label = (ocrMerchant != null && ocrMerchant.trim().isNotEmpty)
+                ? ocrMerchant.trim()
+                : aiSuggestedCategory!.trim();
+            return CategorySuggestion(
+              categoryId: cat.categoryId,
+              categoryName: cat.name,
+              confidence: 92,
+              reason: AppLocalizations.tr('svc_ti_cat_merchant',
+                  params: {'merchant': label}),
+              source: 'ocr',
+            );
+          }
+        }
+      }
+    }
+
     final normalizedNote = removeVietnameseDiacritics(note);
-    final normalizedOcr =
+    final normalizedMerchant =
         ocrMerchant != null ? removeVietnameseDiacritics(ocrMerchant) : '';
+    final normalizedExtra = ocrExtraContext != null
+        ? removeVietnameseDiacritics(ocrExtraContext)
+        : '';
+    final normalizedOcr = '$normalizedMerchant $normalizedExtra'.trim();
 
     if (normalizedNote.isEmpty && normalizedOcr.isEmpty) {
       return CategorySuggestion.none();
     }
 
-    // 1. Ưu tiên từ OCR merchant
+    final reasonMerchant =
+        (ocrMerchant != null && ocrMerchant.trim().isNotEmpty)
+            ? ocrMerchant.trim()
+            : '';
+
+    bool matchesCategoryName(String haystack, String catNameNorm) {
+      if (catNameNorm.isEmpty) return false;
+      if (catNameNorm.length <= 4) {
+        return RegExp(
+          '(^|[^a-z0-9])${RegExp.escape(catNameNorm)}(\$|[^a-z0-9])',
+        ).hasMatch(haystack);
+      }
+      return haystack.contains(catNameNorm) ||
+          (haystack.length >= 3 && catNameNorm.contains(haystack));
+    }
+
+    // 1. Ưu tiên từ OCR merchant + ngữ cảnh OCR
     if (normalizedOcr.isNotEmpty) {
       // 1a. So khớp trực tiếp tên OCR với danh mục (hỗ trợ đa ngôn ngữ cho danh mục hệ thống)
       for (final cat in validCategories) {
         for (final variant
             in CategoryLocalizationHelper.allSearchVariants(cat.name)) {
           final catNameNorm = removeVietnameseDiacritics(variant);
-          if (catNameNorm.isNotEmpty &&
-              (normalizedOcr.contains(catNameNorm) ||
-                  catNameNorm.contains(normalizedOcr))) {
+          if (matchesCategoryName(normalizedOcr, catNameNorm)) {
             return CategorySuggestion(
               categoryId: cat.categoryId,
               categoryName: cat.name,
               confidence: 90,
               reason: AppLocalizations.tr('svc_ti_cat_merchant',
-                  params: {'merchant': ocrMerchant ?? ''}),
+                  params: {'merchant': reasonMerchant}),
               source: 'ocr',
             );
           }
         }
       }
-      // 1b. So khớp OCR merchant với bảng từ khóa
+      // 1b. So khớp OCR merchant/context với bảng từ khóa
       final keywordMatchFromOcr =
           _matchKeyword(normalizedOcr, validCategories, transactionType);
       if (keywordMatchFromOcr != null) {
@@ -649,7 +757,8 @@ class TransactionIntelligenceService {
           categoryId: keywordMatchFromOcr.categoryId,
           categoryName: keywordMatchFromOcr.name,
           confidence: 85,
-          reason: AppLocalizations.tr('svc_ti_cat_merchant_kw', params: {'merchant': ocrMerchant ?? ''}),
+          reason: AppLocalizations.tr('svc_ti_cat_merchant_kw',
+              params: {'merchant': reasonMerchant}),
           source: 'ocr',
         );
       }
@@ -663,8 +772,7 @@ class TransactionIntelligenceService {
             in CategoryLocalizationHelper.allSearchVariants(cat.name)) {
           final catNameNorm = removeVietnameseDiacritics(variant);
           if (catNameNorm.length >= 3 &&
-              (normalizedNote.contains(catNameNorm) ||
-                  catNameNorm.contains(normalizedNote))) {
+              matchesCategoryName(normalizedNote, catNameNorm)) {
             return CategorySuggestion(
               categoryId: cat.categoryId,
               categoryName: cat.name,

@@ -47,37 +47,49 @@ class FinanceAiApp extends StatelessWidget {
   static ThemeData _buildTheme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
 
-    final background = isDark ? AppColors.slate900 : AppColors.slate50;
-    final surface = isDark ? AppColors.slate800 : Colors.white;
-    final border = isDark ? AppColors.slate700 : AppColors.slate200;
+    final background = isDark ? AppColors.darkBackground : AppColors.slate50;
+    final surface = isDark ? AppColors.darkCard : Colors.white;
+    final border = isDark ? AppColors.darkDivider : AppColors.slate200;
     final textPrimary =
         isDark ? AppColors.darkTextPrimary : AppColors.fixedLightTextPrimary;
     final textSecondary =
         isDark ? AppColors.darkTextSecondary : AppColors.fixedLightTextSecondary;
-    final accent = isDark ? AppColors.secondary : AppColors.primary;
-    final onAccent = isDark ? AppColors.slate900 : Colors.white;
+    final accent = isDark ? AppColors.neonCyan : AppColors.primary;
+    final onAccent = isDark ? AppColors.darkBackground : Colors.white;
 
     final scheme = (isDark ? const ColorScheme.dark() : const ColorScheme.light())
         .copyWith(
       primary: accent,
       onPrimary: onAccent,
-      secondary: accent,
-      onSecondary: onAccent,
-      error: AppColors.expense,
+      secondary: isDark ? AppColors.violetGlow : accent,
+      onSecondary: isDark ? Colors.white : onAccent,
+      error: isDark ? AppColors.coralGlow : AppColors.expense,
       surface: background,
       onSurface: textPrimary,
       surfaceContainerLowest: background,
       surfaceContainerLow: surface,
       surfaceContainer: surface,
       surfaceContainerHigh: surface,
-      surfaceContainerHighest: isDark ? AppColors.slate700 : AppColors.slate100,
+      surfaceContainerHighest:
+          isDark ? AppColors.darkInputFill : AppColors.slate100,
       outline: isDark ? AppColors.slate600 : AppColors.slate300,
       outlineVariant: border,
     );
 
-    final baseText = GoogleFonts.interTextTheme(
+    final baseText = GoogleFonts.ibmPlexSansTextTheme(
       (isDark ? ThemeData.dark() : ThemeData.light()).textTheme,
     ).apply(bodyColor: textPrimary, displayColor: textPrimary);
+
+    TextStyle plexText({
+      required double size,
+      FontWeight weight = FontWeight.w500,
+      required Color color,
+    }) =>
+        GoogleFonts.ibmPlexSans(
+          fontSize: size,
+          fontWeight: weight,
+          color: color,
+        );
 
     final controlShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppColors.radiusControl),
@@ -94,6 +106,7 @@ class FinanceAiApp extends StatelessWidget {
       colorScheme: scheme,
       textTheme: baseText,
       scaffoldBackgroundColor: background,
+      canvasColor: surface,
       splashFactory: InkRipple.splashFactory,
       dividerColor: border,
       appBarTheme: AppBarTheme(
@@ -103,9 +116,9 @@ class FinanceAiApp extends StatelessWidget {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: GoogleFonts.inter(
-          fontSize: 17,
-          fontWeight: FontWeight.w600,
+        titleTextStyle: plexText(
+          size: 17,
+          weight: FontWeight.w600,
           color: textPrimary,
         ),
       ),
@@ -114,8 +127,8 @@ class FinanceAiApp extends StatelessWidget {
         fillColor: surface,
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        hintStyle: GoogleFonts.inter(color: textSecondary, fontSize: 14),
-        labelStyle: GoogleFonts.inter(color: textSecondary, fontSize: 14),
+        hintStyle: plexText(size: 14, weight: FontWeight.w400, color: textSecondary),
+        labelStyle: plexText(size: 14, weight: FontWeight.w400, color: textSecondary),
         border: inputBorder(border),
         enabledBorder: inputBorder(border),
         focusedBorder: inputBorder(accent, 1.5),
@@ -159,9 +172,10 @@ class FinanceAiApp extends StatelessWidget {
           minimumSize: const Size(64, 48),
           padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 20),
           shape: controlShape,
-          textStyle: GoogleFonts.inter(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
+          textStyle: plexText(
+            size: 15,
+            weight: FontWeight.w600,
+            color: onAccent,
           ),
         ),
       ),
@@ -171,9 +185,10 @@ class FinanceAiApp extends StatelessWidget {
           foregroundColor: onAccent,
           minimumSize: const Size(64, 48),
           shape: controlShape,
-          textStyle: GoogleFonts.inter(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
+          textStyle: plexText(
+            size: 15,
+            weight: FontWeight.w600,
+            color: onAccent,
           ),
         ),
       ),
@@ -184,9 +199,10 @@ class FinanceAiApp extends StatelessWidget {
           side: BorderSide(color: border, width: 1),
           padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 20),
           shape: controlShape,
-          textStyle: GoogleFonts.inter(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
+          textStyle: plexText(
+            size: 15,
+            weight: FontWeight.w600,
+            color: textPrimary,
           ),
         ),
       ),
@@ -194,9 +210,10 @@ class FinanceAiApp extends StatelessWidget {
         style: TextButton.styleFrom(
           foregroundColor: accent,
           shape: controlShape,
-          textStyle: GoogleFonts.inter(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
+          textStyle: plexText(
+            size: 14,
+            weight: FontWeight.w600,
+            color: accent,
           ),
         ),
       ),
@@ -207,9 +224,9 @@ class FinanceAiApp extends StatelessWidget {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppColors.radiusChip),
         ),
-        labelStyle: GoogleFonts.inter(
-          fontSize: 13,
-          fontWeight: FontWeight.w500,
+        labelStyle: plexText(
+          size: 13,
+          weight: FontWeight.w500,
           color: textPrimary,
         ),
       ),
@@ -250,8 +267,9 @@ class FinanceAiApp extends StatelessWidget {
           navigatorKey: AppRoutes.navigatorKey,
           title: AppStrings.appName,
           debugShowCheckedModeBanner: false,
-          themeMode: ThemeMode.light,
+          themeMode: ThemeMode.dark,
           theme: _buildTheme(Brightness.light),
+          darkTheme: _buildTheme(Brightness.dark),
           locale: locale,
           supportedLocales: LanguageController.supportedLocales,
           localizationsDelegates: const [

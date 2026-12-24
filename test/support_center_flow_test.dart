@@ -1380,7 +1380,7 @@ void main() {
     );
 
     testWidgets(
-      '3.5. Quick Replies tĩnh (chỉ điền & nối dòng, không tự gửi) và khóa ô nhập khi đã giải quyết + Mở lại xử lý (khép kín vòng đời)',
+      '3.5. Nút Trả lời nhanh mở Bảng chọn phân nhóm toàn diện (chỉ điền & nối dòng, không tự gửi) và khóa ô nhập khi đã giải quyết + Mở lại xử lý',
       (tester) async {
         tester.view.physicalSize = const Size(1440, 960);
         tester.view.devicePixelRatio = 1.0;
@@ -1415,20 +1415,48 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Thanh Quick Replies hiển thị gọn ngay trên ô nhập
+        // 1. Có nút Trả lời nhanh gọn gàng, KHÔNG dàn hàng ngang hàng loạt chip trực tiếp lên ô nhập
         expect(
           find.byKey(const ValueKey('admin_support_quick_replies_bar')),
           findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('admin_support_quick_reply_picker_btn')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('admin_support_quick_reply_ack')),
+          findsNothing,
         );
         final msgCountBefore =
             (await supportService.streamTicketMessages(ticket.ticketId).first)
                 .length;
 
-        // 2. Bấm chip "Tiếp nhận" -> chỉ điền vào ô nhập, đặt con trỏ về cuối và KHÔNG tự gửi
+        // 2. Bấm nút Trả lời nhanh -> mở Dialog chọn mẫu đầy đủ theo dự án, chọn "Tiếp nhận yêu cầu"
+        await tester.tap(
+          find.byKey(const ValueKey('admin_support_quick_reply_picker_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('admin_support_quick_reply_dialog')),
+          findsOneWidget,
+        );
+        // Xác nhận có đầy đủ các nhóm nghiệp vụ của dự án trong Dialog
+        expect(find.text('Ví, Giao dịch & Danh mục'), findsWidgets);
+        expect(find.text('Quét hóa đơn OCR'), findsWidgets);
+        expect(find.text('Ngân sách & Kế hoạch tháng'), findsWidgets);
+        expect(find.text('Mục tiêu & Lịch định kỳ'), findsWidgets);
+        expect(find.text('Trợ lý AI & Xuất báo cáo'), findsWidgets);
+        expect(find.text('Tài khoản, Đồng bộ & Bảo mật'), findsWidgets);
+
         await tester.tap(
           find.byKey(const ValueKey('admin_support_quick_reply_ack')),
         );
         await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('admin_support_quick_reply_dialog')),
+          findsNothing,
+        );
 
         var replyField = tester.widget<TextField>(
           find.byKey(const ValueKey('admin_support_reply_input')),
@@ -1447,7 +1475,16 @@ void main() {
                 .length;
         expect(msgCountAfter, msgCountBefore);
 
-        // 3. Khi ô nhập đang có sẵn chữ, bấm thêm chip "Hướng dẫn OCR" -> xuống dòng nối thêm, KHÔNG ghi đè
+        // 3. Mở lại nút Trả lời nhanh, tìm từ khóa "OCR" và chọn "Hướng dẫn quét hóa đơn OCR" -> nối dòng, KHÔNG ghi đè
+        await tester.tap(
+          find.byKey(const ValueKey('admin_support_quick_reply_picker_btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('admin_support_quick_reply_search')),
+          'OCR',
+        );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey('admin_support_quick_reply_ocr_guide')),
         );
@@ -1502,7 +1539,7 @@ void main() {
           findsOneWidget,
         );
 
-        // 5. Đợi SnackBar thông báo tự ẩn rồi bấm "Mở lại xử lý" -> chuyển về `in_progress`, mở lại ô chat & thanh Quick Replies
+        // 5. Đợi SnackBar thông báo tự ẩn rồi bấm "Mở lại xử lý" -> chuyển về `in_progress`, mở lại ô chat & nút Trả lời nhanh
         await tester.pump(const Duration(seconds: 3));
         await tester.pumpAndSettle();
         await tester.tap(
@@ -1694,6 +1731,125 @@ void main() {
           find.textContaining('Mình bổ sung thêm chi tiết'),
           findsWidgets,
         );
+      },
+    );
+
+    testWidgets(
+      '3.7. Bộ lọc Nhóm yêu cầu, Chưa đọc, Sắp xếp, Đặt lại bộ lọc, Yêu cầu user bổ sung thông tin và mở Dialog Trả lời nhanh trên màn hình thấp',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final tGuideRead = await supportService.createTicket(
+          category: SupportCategory.appGuide,
+          title: 'Hỏi về cách lập ngân sách tháng',
+          description: 'Mình muốn hỏi cách đặt hạn mức chi tiêu ăn uống.',
+          userIdOverride: 'user_a',
+          userNameOverride: 'Nguyễn Văn A',
+          userEmailOverride: 'user_a@gmail.com',
+        );
+        await supportService.markTicketReadByAdmin(tGuideRead.ticketId);
+
+        final tAdvisoryUnread = await supportService.createTicket(
+          category: SupportCategory.financialAdvisory,
+          title: 'Tư vấn tối ưu tiết kiệm cuối tháng',
+          description: 'Mình muốn hỏi cách điều chỉnh tỷ lệ 50/30/20 phù hợp.',
+          userIdOverride: 'user_b',
+          userNameOverride: 'Trần Thị B',
+          userEmailOverride: 'user_b@gmail.com',
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: AdminSupportCenterView(
+                supportService: supportService,
+                currentAdminUid: 'admin_01',
+                currentAdminName: 'Quản trị viên Hỗ trợ',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Lọc "Chưa đọc" -> chỉ còn tAdvisoryUnread
+        await tester.tap(
+          find.byKey(const ValueKey('admin_support_unread_filter')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey('admin_ticket_row_${tAdvisoryUnread.ticketId}')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(ValueKey('admin_ticket_row_${tGuideRead.ticketId}')),
+          findsNothing,
+        );
+
+        // 2. Kết hợp thêm lọc nhóm "Hướng dẫn sử dụng" -> rỗng và hiện nút Đặt lại bộ lọc
+        await tester.tap(
+          find.byKey(const ValueKey('admin_support_category_filter')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Hướng dẫn sử dụng').last);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('admin_support_reset_filters_btn')),
+          findsOneWidget,
+        );
+
+        // 3. Bấm "Đặt lại bộ lọc" -> khôi phục đủ cả 2 vé
+        await tester.tap(
+          find.byKey(const ValueKey('admin_support_reset_filters_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey('admin_ticket_row_${tGuideRead.ticketId}')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(ValueKey('admin_ticket_row_${tAdvisoryUnread.ticketId}')),
+          findsOneWidget,
+        );
+
+        // 4. Chọn tAdvisoryUnread, bật "Yêu cầu user bổ sung thông tin" và gửi -> trạng thái chuyển `waiting_for_user`
+        await tester.tap(
+          find.byKey(ValueKey('admin_ticket_row_${tAdvisoryUnread.ticketId}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('admin_support_request_more_info_toggle')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('admin_support_reply_input')),
+          'Bạn chia sẻ thêm mức thu nhập dự kiến tháng này giúp mình nhé.',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('admin_support_send_reply_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        final updated =
+            (await supportService.getTicketById(tAdvisoryUnread.ticketId))!;
+        expect(updated.status, SupportTicketStatus.waitingForUser);
+
+        // 5. Thử mở Dialog Trả lời nhanh trên màn hình laptop thấp (1024x445) -> không bị lỗi overflow
+        tester.view.physicalSize = const Size(1024, 445);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('admin_support_quick_reply_picker_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const ValueKey('admin_support_quick_reply_dialog')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byIcon(Icons.close_rounded));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
       },
     );
   });

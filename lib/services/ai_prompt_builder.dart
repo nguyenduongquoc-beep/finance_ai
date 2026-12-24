@@ -266,16 +266,31 @@ $saveFmt đồng. Viết một gợi ý ngắn gọn, thực tế bằng tiếng
   static String buildReceiptExtractionPrompt({
     String? ocrText,
     AiRuntimeConfig? runtimeConfig,
+    List<String>? availableCategories,
+    DateTime? referenceDate,
   }) {
     final cfg = runtimeConfig ?? AiRuntimeConfig.defaults();
     final hasRawText = ocrText != null && ocrText.trim().isNotEmpty;
     final ocrReferenceBlock = hasRawText
         ? '''
-Văn bản OCR thô trích xuất sơ bộ từ thiết bị (có thể bị mất dấu tiếng Việt, nhòe chữ hoặc tách dòng trong bảng, hãy đối chiếu trực tiếp với hình ảnh hóa đơn đính kèm):
+Văn bản OCR thô tham chiếu từ thiết bị (đã sắp theo dòng, có thể thiếu dấu tiếng Việt — hãy đối chiếu trực tiếp với hình ảnh đính kèm để đảm bảo chính xác):
 ---
 $ocrText
 ---
 '''
+        : '';
+
+    final refDate = referenceDate ?? DateTime.now();
+    final refDateStr =
+        '${refDate.year.toString().padLeft(4, '0')}-${refDate.month.toString().padLeft(2, '0')}-${refDate.day.toString().padLeft(2, '0')}';
+
+    final cleanCategories = (availableCategories ?? const <String>[])
+        .map((c) => c.trim())
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList();
+    final categoriesSlot = cleanCategories.isNotEmpty
+        ? '\nDANH MỤC HIỆN CÓ CỦA NGƯỜI DÙNG: ${cleanCategories.join(', ')}\n'
         : '';
 
     final extraOcrHints = cfg.ocrExtraHints.trim();
@@ -284,34 +299,62 @@ $ocrText
         : '';
 
     return '''
-Bạn là trợ lý tài chính thông minh chuyên phân tích hóa đơn/biên lai thanh toán tiếng Việt.
-$ocrReferenceBlock
-Hãy kết hợp hình ảnh hóa đơn và văn bản tham chiếu (nếu có) để phân tích theo cấu trúc thực tế của hóa đơn và trả về JSON với các nguyên tắc sau:
+Bạn là trợ lý tài chính thông minh chuyên phân tích hóa đơn bán lẻ và biên lai điện tử tiếng Việt.
+Ngày tham chiếu hiện tại của người dùng: $refDateStr
+$categoriesSlot$ocrReferenceBlock
+Hãy đọc trực tiếp hình ảnh hóa đơn/biên lai đính kèm (kết hợp văn bản tham chiếu nếu hữu ích) và trả về DUY NHẤT một JSON object hợp lệ tuân thủ chặt chẽ các nguyên tắc sau:
 
-1. CHI TIẾT MẶT HÀNG (`items`):
-- Mỗi phần tử trong mảng `items` gồm:
-  + `description` (string): Tên mặt hàng hoặc dịch vụ đầy đủ nhất có thể. Nếu tên món trong bảng bị ngắt xuống dòng trong cùng một mục (ví dụ dòng trên là "Cà Phê Sữa Đá", dòng dưới là "Máy"), phải ghép lại đầy đủ thành "Cà Phê Sữa Đá Máy".
-  + `quantity` (number hoặc null): Số lượng (SL). Chỉ trích xuất khi hóa đơn có cung cấp thông tin số lượng; tuyệt đối KHÔNG tự suy diễn hoặc tự gán là 1 khi hóa đơn không có (hãy để null).
-  + `unitPrice` (number hoặc null): Đơn giá. Chỉ trích xuất khi hóa đơn có cung cấp đơn giá; KHÔNG tự suy diễn khi hóa đơn không có (hãy để null).
-  + `amount` (number): Thành tiền của mặt hàng đó. Khi có đủ `quantity`, `unitPrice` và `amount`, hãy kiểm tra tính nhất quán (`quantity * unitPrice = amount`) để tránh đọc nhầm cột.
-  + `isInferred` (boolean): `true` nếu tên mặt hàng bị mờ/nhòe/sai dấu và đã được bạn suy luận khôi phục dựa trên ngữ cảnh; `false` nếu đọc rõ ràng.
+1. PHÂN LOẠI CHỨNG TỪ & CHIỀU GIAO DỊCH:
+- `documentType` (string): Chọn 1 trong 5 giá trị:
+  + `"retail_pos"`: Hóa đơn giấy/POS tại cửa hàng, quán cà phê, nhà hàng, siêu thị, nhà thuốc, cây xăng.
+  + `"bank_transfer"`: Ảnh chụp màn hình chuyển khoản ngân hàng hoặc ví điện tử (BIDV, VCB, MB, Techcombank, MoMo, ZaloPay, VNPay...).
+  + `"ecommerce"`: Đơn hàng trực tuyến / giao đồ ăn (GrabFood, ShopeeFood, BeFood, Shopee, Lazada, TikTok Shop...).
+  + `"utility_bill"`: Hóa đơn điện, nước, internet, truyền hình, viễn thông.
+  + `"other"`: Biên lai loại khác.
+- `transactionType` (string): `"expense"` (mặc định khi chi tiền/thanh toán/chuyển đi) hoặc `"income"` (CHỈ chọn `"income"` khi ảnh thể hiện rõ nhận tiền/tiền vào/hoàn tiền).
 
-2. XỬ LÝ ẢNH MỜ & SUY LUẬN NGỮ CẢNH:
-- Nếu chữ trên hóa đơn bị mờ, thiếu nét hoặc OCR thô nhận diện sai dấu (ví dụ "Cà Phê Sữa Đa Máy"), hãy kết hợp các ký tự còn đọc được + ngữ cảnh lĩnh vực (ăn uống, quán cà phê, siêu thị, dịch vụ...) + mối liên hệ trên hóa đơn để khôi phục từ đúng ("Cà Phê Sữa Đá Máy") và đặt `isInferred: true`.
-- Nếu thông tin quá mờ không đủ căn cứ đáng tin cậy để khẳng định, hãy giữ nguyên phần chữ đọc được và đánh dấu `isInferred: true` để người dùng kiểm tra lại, tuyệt đối không bịa đặt tên món hoặc số liệu.
+2. SỐ TIỀN & THÀNH PHẦN TÀI CHÍNH (`currency`, `total`, `subtotal`, `discount`, `tax`, `serviceFee`):
+- `currency` (string): Mã tiền tệ ISO (mặc định `"VND"`, hoặc `"USD"`, `"EUR"`, `"JPY"`... nếu hóa đơn tính bằng ngoại tệ).
+- `total` (number): Số tiền thanh toán thực tế cuối cùng.
+  + Hóa đơn bán lẻ: Ưu tiên `"Tổng cộng"`, `"Tổng thanh toán"`, `"Tổng tiền"`. KHÔNG lấy nhầm `"Tiền khách đưa"`, `"Tiền nhận"`, `"Tiền thừa"`, hoặc `"Tạm tính"`.
+  + Ảnh chuyển khoản ngân hàng: Nếu có thông báo đẩy phía trên hoặc dòng `"Số dư cuối"` / `"Số dư khả dụng"`, TUYỆT ĐỐI KHÔNG lấy số dư làm `total`; chỉ lấy đúng số tiền giao dịch.
+- `subtotal` (number hoặc null): Tiền hàng / Tạm tính trước giảm giá, thuế, phí (nếu hóa đơn có in riêng).
+- `discount` (number hoặc null): Tổng giảm giá / khuyến mãi / voucher (luôn trả về số dương, VD giảm 15.000 -> `15000`; null nếu không có).
+- `tax` (number hoặc null): Thuế VAT / GTGT (nếu có tách riêng; null nếu không có).
+- `serviceFee` (number hoặc null): Phí giao hàng / phí dịch vụ / phụ thu (nếu có tách riêng; null nếu không có).
 
-3. ĐỊA ĐIỂM KINH DOANH (`merchant`, `address`, `isLocationInferred`):
-- `merchant` (string): Tên cửa hàng / đơn vị kinh doanh (bao gồm cả tên chi nhánh nếu có, ví dụ "Kang Tea & Coffee - Bạch Đằng").
-- `address` (string hoặc null): Địa chỉ in trên hóa đơn (số nhà, tên đường, phường/xã, quận/huyện/thành phố, tỉnh). Nếu một phần địa chỉ bị mờ, hãy kết hợp phần đọc rõ với ngữ cảnh địa danh để khôi phục phần có căn cứ, hoặc giữ lại phần địa chỉ xác định được; tuyệt đối KHÔNG tự tạo địa chỉ hoàn chỉnh nếu ảnh không đủ căn cứ.
-- `isLocationInferred` (boolean): `true` nếu tên cửa hàng hoặc địa chỉ có phần bị mờ phải suy luận/khôi phục; `false` nếu đọc rõ ràng.
+3. CHI TIẾT MẶT HÀNG (`items` — dành cho hóa đơn có liệt kê món/hàng hóa):
+- Với `bank_transfer` không có danh sách món/hàng hóa, trả về `[]`.
+- TUYỆT ĐỐI KHÔNG đưa các dòng `"Giảm giá"`, `"Voucher"`, `"VAT"`, `"Phí giao hàng"`, `"Phí dịch vụ"`, `"Tạm tính"`, `"Tổng cộng"` vào mảng `items`.
+- Mỗi phần tử trong `items` gồm:
+  + `description` (string): Tên mặt hàng/dịch vụ đầy đủ. Nếu tên món trong bảng bị ngắt xuống dòng trong cùng 1 mục (VD dòng trên "Cà Phê Sữa Đá", dòng dưới "Máy"), ghép lại thành `"Cà Phê Sữa Đá Máy"`.
+  + `quantity` (number hoặc null): Số lượng (SL). Chỉ điền khi hóa đơn có ghi; KHÔNG tự gán là 1 nếu hóa đơn không có (để `null`).
+  + `unitPrice` (number hoặc null): Đơn giá. Chỉ điền khi hóa đơn có ghi; để `null` nếu không có.
+  + `amount` (number): Thành tiền của dòng đó. Kiểm tra `quantity * unitPrice = amount` khi đủ cả 3 trường để tránh đọc lệch cột.
+  + `isInferred` (boolean): CHỈ đặt `true` khi chữ thực sự bị mờ/nhòe/mất nét phải suy luận khôi phục; đặt `false` nếu đọc rõ (kể cả khi bill in chữ HOA toàn bộ).
 
-4. CÁC TRƯỜNG KHÁC:
-- `total` (number): Tổng số tiền thanh toán cuối cùng (đồng).
-- `date` (string hoặc null): Ngày giao dịch theo định dạng ISO `yyyy-MM-dd`.
-- `paymentMethod` (string hoặc null): Phương thức thanh toán hoặc tên ví/ngân hàng trên hóa đơn như "Tiền mặt", "MoMo", "ZaloPay", "ShopeePay", "VNPay", "MB Bank", "Vietcombank", "Techcombank", "BIDV", "VietinBank", "ACB", "Chuyển khoản", "Thẻ ngân hàng"... Nếu hóa đơn ghi "Thanh toán tiền mặt" hoặc có "Tiền nhận"/"Tiền khách đưa" và "Tiền thừa"/"Tiền trả lại" thì trả về "Tiền mặt". Nếu không rõ thì để null.
-- `inferredFields` (mảng string): Liệt kê ngắn gọn các nội dung đã được AI suy luận/khôi phục do chữ mờ (ví dụ: ["Tên món: khôi phục 'Cà Phê Sữa Đá Máy' từ chữ mờ"]), hoặc mảng rỗng `[]` nếu tất cả đều đọc rõ.
+4. ĐỊA ĐIỂM, CỬA HÀNG & MÃ CHỨNG TỪ:
+- `merchant` (string): Tên cửa hàng / thương hiệu / đơn vị cung cấp (ngắn gọn, rõ ràng). Với `bank_transfer`, điền tên đơn vị/người thụ hưởng (hoặc người gửi nếu là `income`).
+- `address` (string hoặc null): Địa chỉ đường phố thực tế in trên hóa đơn (bỏ tiền tố "Địa chỉ:"). Với `bank_transfer` không có địa chỉ thực tế, để `null`.
+- `receiptNumber` (string hoặc null): Số hóa đơn, Mã HĐ hoặc Số tham chiếu / Mã giao dịch (nếu có, VD `"130080"`, `"055ZTTi-8D5hFwT7O"`).
+- `isLocationInferred` (boolean): CHỈ `true` nếu tên cửa hàng hoặc địa chỉ thực sự bị mờ/mất nét phải suy luận; `false` khi rõ nét.
+
+5. THỜI GIAN, PHƯƠNG THỨC THANH TOÁN & NỘI DUNG CHUYỂN KHOẢN:
+- `date` (string hoặc null): Ngày giờ giao dịch định dạng `"yyyy-MM-ddTHH:mm"` nếu hóa đơn có cả ngày và giờ (ưu tiên `Giờ ra` / `Thời gian giao dịch`), hoặc `"yyyy-MM-dd"` nếu chỉ có ngày; `null` nếu không có. Nếu thiếu năm, suy luận theo `$refDateStr`. Không lấy nhầm HSD/NSX.
+- `paymentMethod` (string hoặc null): Nguồn tiền người dùng đã dùng để trả (`"Tiền mặt"`, `"MoMo"`, `"ZaloPay"`, `"ShopeePay"`, `"VNPay"`, `"BIDV"`, `"Vietcombank"`, `"Techcombank"`, `"MB Bank"`, `"ACB"`, `"TPBank"`, `"VPBank"`, `"Chuyển khoản"`, `"Thẻ ngân hàng"`...).
+  + Hóa đơn giấy có `"Thanh toán tiền mặt"` hoặc `"Tiền nhận"` + `"Tiền thừa"` -> `"Tiền mặt"`. Không nhầm với thông tin QR/TK chủ quán in ở chân bill nếu bill không ghi đã thanh toán qua đó.
+  + Ảnh chuyển khoản ngân hàng: Phân biệt **ngân hàng nguồn** (app đang mở hoặc thông báo trừ tiền) với **ngân hàng thụ hưởng** (dòng `"Tại: ..."` của bên nhận). Ngân hàng thụ hưởng đặt vào `counterpartyBank`, còn `paymentMethod` là ngân hàng/ví nguồn.
+- `counterpartyName` (string hoặc null): Tên người/đơn vị nhận (hoặc người gửi nếu `income`).
+- `counterpartyAccount` (string hoặc null): Số tài khoản / tài khoản định danh đối tác (nếu có).
+- `counterpartyBank` (string hoặc null): Tên ngân hàng thụ hưởng (nếu có).
+- `transferContent` (string hoặc null): Nguyên văn nội dung chuyển khoản / lời nhắn / kỳ cước dịch vụ (nếu có).
+- `transferSummary` (string hoặc null): Diễn giải ngắn gọn, tiếng Việt có dấu tự nhiên từ nội dung chuyển khoản (VD từ `"THUHOCPHIHK120262027"` -> `"Thu học phí HK1 2026-2027"`), không tự bịa thêm dữ liệu ngoài ảnh.
+
+6. GỢI Ý DANH MỤC & CẢNH BÁO CHỮ MỜ:
+- `suggestedCategory` (string hoặc null): Nếu có danh sách danh mục của người dùng ở trên, chọn đúng 1 tên danh mục phù hợp nhất dựa trên cửa hàng, mặt hàng hoặc nội dung chuyển khoản (VD học phí đại học -> `"Giáo dục"`, cà phê -> `"Ăn uống"`, tiền điện -> `"Hóa đơn"`); nếu không chắc chắn để `null`.
+- `inferredFields` (mảng string): Chỉ liệt kê các trường thực sự bị mờ/nhòe chưa chắc chắn; trả về `[]` nếu ảnh đọc rõ.
 $extraHintsSlot
-Chỉ trả về JSON thuần túy gồm các trường: `merchant`, `total`, `date`, `address`, `paymentMethod`, `items`, `isLocationInferred`, `inferredFields`. Không bọc trong markdown code block, không giải thích thêm.''';
+Chỉ trả về JSON thuần túy (không bọc trong markdown code block, không giải thích thêm) gồm các trường: `documentType`, `transactionType`, `merchant`, `address`, `receiptNumber`, `currency`, `total`, `subtotal`, `discount`, `tax`, `serviceFee`, `date`, `paymentMethod`, `counterpartyName`, `counterpartyAccount`, `counterpartyBank`, `transferContent`, `transferSummary`, `suggestedCategory`, `items`, `isLocationInferred`, `inferredFields`.''';
   }
 
   static String buildIssuesPrompt(List<FinancialIssue> issues) {

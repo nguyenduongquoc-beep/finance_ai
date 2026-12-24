@@ -356,7 +356,7 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
       builder: (context) => AlertDialog(
         title: Row(
           children: [
-            const Icon(Icons.warning_amber_rounded, color: AppColors.expense),
+            Icon(Icons.warning_amber_rounded, color: context.appExpense),
             const SizedBox(width: 8),
             Expanded(child: Text(context.tr('rec_dlg_unposted_title'))),
           ],
@@ -375,10 +375,10 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('• ',
+                      Text('• ',
                           style: TextStyle(
                               fontWeight: FontWeight.w600,
-                              color: AppColors.expense)),
+                              color: context.appExpense)),
                       Expanded(
                           child:
                               Text(msg, style: const TextStyle(fontSize: 12))),
@@ -404,19 +404,20 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isDark = context.isDarkMode;
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: context.appBackground,
       appBar: AppBar(
         title: Text(context.tr('recurring_title')),
         actions: [
           IconButton(
             icon: _isProcessingDue
-                ? const SizedBox(
+                ? SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: AppColors.primary,
+                      color: context.appAccent,
                     ),
                   )
                 : const Icon(Icons.sync_rounded),
@@ -443,8 +444,8 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
           if (scheduleSnap.connectionState == ConnectionState.waiting &&
               !scheduleSnap.hasData &&
               _cachedSchedules.isEmpty) {
-            return const Center(
-                child: CircularProgressIndicator(color: AppColors.primary));
+            return Center(
+                child: CircularProgressIndicator(color: context.appAccent));
           }
 
           final schedules = _cachedSchedules.map((s) {
@@ -515,12 +516,14 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showFormDialog(),
-        icon: const Icon(Icons.add_rounded, color: Colors.white),
+        icon: const Icon(Icons.add_rounded),
         label: Text(
           context.tr('recurring_btn_add'),
-          style: const TextStyle(color: Colors.white),
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
-        backgroundColor: AppColors.primary,
+        backgroundColor: context.appAccent,
+        foregroundColor: isDark ? AppColors.darkBackground : Colors.white,
+        elevation: isDark ? 0 : 2,
       ),
     );
   }
@@ -529,6 +532,8 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
     if (_notificationsEnabled && _exactAlarmsEnabled) {
       return const SizedBox.shrink();
     }
+    final isDark = context.isDarkMode;
+    final bannerAccent = isDark ? AppColors.goldGlow : Colors.amber.shade900;
     final isNotifDisabled = !_notificationsEnabled;
     final message = isNotifDisabled
         ? context.tr('rec_perm_notif_off')
@@ -541,16 +546,18 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.amber.withValues(alpha: 0.12),
+        color: bannerAccent.withValues(alpha: isDark ? 0.14 : 0.12),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
+        border: Border.all(
+          color: bannerAccent.withValues(alpha: isDark ? 0.42 : 0.4),
+        ),
       ),
       child: Row(
         children: [
           Icon(
             Icons.notifications_paused_rounded,
             size: 18,
-            color: Colors.amber.shade900,
+            color: bannerAccent,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -558,7 +565,7 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
               message,
               style: TextStyle(
                 fontSize: 12,
-                color: Colors.amber.shade900,
+                color: bannerAccent,
                 height: 1.35,
               ),
             ),
@@ -615,20 +622,36 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
   ) {
     final now = DateTime.now();
 
+    final isDark = context.isDarkMode;
+    final warnColor = isDark ? AppColors.goldGlow : Colors.orange.shade800;
+
     if (dueSchedules.isEmpty) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: context.appCard,
+          color: isDark ? null : context.appCard,
+          gradient: isDark
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    const Color(0xFF15223D).withValues(alpha: 0.88),
+                    const Color(0xFF0C1426).withValues(alpha: 0.94),
+                  ],
+                )
+              : null,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: context.appBorder.withValues(alpha: 0.08),
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.12)
+                : context.appBorder.withValues(alpha: 0.08),
           ),
+          boxShadow: isDark ? AppColors.cardShadow(context) : null,
         ),
         child: Row(
           children: [
-            const Icon(Icons.check_circle_outline_rounded,
-                size: 18, color: AppColors.income),
+            Icon(Icons.check_circle_outline_rounded,
+                size: 18, color: context.appIncome),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -648,10 +671,22 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: context.appCard,
+        color: isDark ? null : context.appCard,
+        gradient: isDark
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  const Color(0xFF15223D).withValues(alpha: 0.90),
+                  const Color(0xFF0C1426).withValues(alpha: 0.95),
+                ],
+              )
+            : null,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-            color: AppColors.primary.withValues(alpha: 0.3), width: 1.3),
+            color: context.appAccent.withValues(alpha: isDark ? 0.42 : 0.3),
+            width: 1.3),
+        boxShadow: isDark ? AppColors.cardShadow(context) : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -665,11 +700,16 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                 Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.14),
+                    color:
+                        context.appAccent.withValues(alpha: isDark ? 0.16 : 0.14),
                     shape: BoxShape.circle,
+                    border: isDark
+                        ? Border.all(
+                            color: context.appAccent.withValues(alpha: 0.36))
+                        : null,
                   ),
-                  child: const Icon(Icons.assignment_late_rounded,
-                      color: AppColors.primary, size: 18),
+                  child: Icon(Icons.assignment_late_rounded,
+                      color: context.appAccent, size: 18),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -698,18 +738,23 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: AppColors.expense.withValues(alpha: 0.12),
+                    color: context.appExpense
+                        .withValues(alpha: isDark ? 0.18 : 0.12),
                     borderRadius: BorderRadius.circular(12),
+                    border: isDark
+                        ? Border.all(
+                            color: context.appExpense.withValues(alpha: 0.36))
+                        : null,
                   ),
                   child: Text(
                     context.tr(
                       'rec_count_items',
                       params: {'count': dueSchedules.length.toString()},
                     ),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.expense,
+                      color: context.appExpense,
                     ),
                   ),
                 ),
@@ -730,7 +775,10 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
             const SizedBox(height: 10),
             ...dueSchedules.map((schedule) {
               final isIncome = schedule.type == 'income';
-              final color = isIncome ? AppColors.income : AppColors.expense;
+              final color = isIncome ? context.appIncome : context.appExpense;
+              final confirmFg = color.computeLuminance() > 0.24
+                  ? AppColors.darkBackground
+                  : Colors.white;
               final wallet = wallets.firstWhere(
                 (w) => w.walletId == schedule.walletId,
                 orElse: () => Wallet(
@@ -769,13 +817,13 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
               if (isManual) {
                 if (daysOverdue <= 0) {
                   statusLabel = context.tr('rec_grace_due_today');
-                  statusColor = Colors.orange.shade800;
+                  statusColor = warnColor;
                 } else if (graceEval.remainingGraceDays <= 1) {
                   statusLabel = context.tr(
                     'rec_grace_last_day',
                     params: {'overdue': daysOverdue.toString()},
                   );
-                  statusColor = AppColors.expense;
+                  statusColor = context.appExpense;
                 } else {
                   statusLabel = context.tr(
                     'rec_grace_overdue_days',
@@ -784,11 +832,11 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                       'left': graceEval.remainingGraceDays.toString(),
                     },
                   );
-                  statusColor = Colors.orange.shade800;
+                  statusColor = warnColor;
                 }
               } else {
                 statusLabel = context.tr('rec_badge_auto_stuck');
-                statusColor = AppColors.expense;
+                statusColor = context.appExpense;
               }
 
               final textScale = MediaQuery.textScalerOf(context).scale(1.0);
@@ -806,23 +854,25 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                         ),
                 style: FilledButton.styleFrom(
                   backgroundColor: color,
+                  foregroundColor: confirmFg,
                   minimumSize: const Size(0, 34),
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   visualDensity: VisualDensity.compact,
                 ),
                 icon: isBusy
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 13,
                         height: 13,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white))
+                            strokeWidth: 2, color: confirmFg))
                     : const Icon(Icons.check_rounded, size: 15),
                 label: Text(
                   context.tr('rec_btn_confirm_short'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12),
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w700),
                 ),
               );
 
@@ -833,6 +883,15 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                     : () => _handleDeferOccurrence(
                         schedule, schedule.nextDueDate),
                 style: OutlinedButton.styleFrom(
+                  foregroundColor: context.appTextPrimary,
+                  backgroundColor: isDark
+                      ? AppColors.darkInputFill.withValues(alpha: 0.65)
+                      : null,
+                  side: BorderSide(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.16)
+                        : context.appBorder,
+                  ),
                   minimumSize: const Size(0, 34),
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -854,6 +913,15 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                     : () => _showSkipOccurrenceDialog(
                         schedule, schedule.nextDueDate),
                 style: OutlinedButton.styleFrom(
+                  foregroundColor: context.appTextPrimary,
+                  backgroundColor: isDark
+                      ? AppColors.darkInputFill.withValues(alpha: 0.65)
+                      : null,
+                  side: BorderSide(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.16)
+                        : context.appBorder,
+                  ),
                   minimumSize: const Size(0, 34),
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -874,13 +942,15 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                 padding: const EdgeInsets.all(11),
                 decoration: BoxDecoration(
                   color: isTargeted
-                      ? AppColors.primary.withValues(alpha: 0.08)
-                      : color.withValues(alpha: 0.04),
+                      ? context.appAccent.withValues(alpha: isDark ? 0.14 : 0.08)
+                      : (isDark
+                          ? AppColors.darkInputFill.withValues(alpha: 0.72)
+                          : color.withValues(alpha: 0.04)),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: isTargeted
-                        ? AppColors.primary
-                        : color.withValues(alpha: 0.22),
+                        ? context.appAccent
+                        : color.withValues(alpha: isDark ? 0.34 : 0.22),
                     width: isTargeted ? 1.8 : 1.0,
                   ),
                 ),
@@ -892,18 +962,18 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Row(
                           children: [
-                            const Icon(Icons.notifications_active_rounded,
-                                size: 12, color: AppColors.primary),
+                            Icon(Icons.notifications_active_rounded,
+                                size: 12, color: context.appAccent),
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
                                 context.tr('rec_badge_from_notif'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.primary,
+                                  color: context.appAccent,
                                 ),
                               ),
                             ),
@@ -915,7 +985,8 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                         Container(
                           padding: const EdgeInsets.all(7),
                           decoration: BoxDecoration(
-                            color: color.withValues(alpha: 0.12),
+                            color: color.withValues(
+                                alpha: isDark ? 0.18 : 0.12),
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
@@ -976,8 +1047,13 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: statusColor.withValues(alpha: 0.1),
+                        color: statusColor.withValues(
+                            alpha: isDark ? 0.16 : 0.10),
                         borderRadius: BorderRadius.circular(6),
+                        border: isDark
+                            ? Border.all(
+                                color: statusColor.withValues(alpha: 0.32))
+                            : null,
                       ),
                       child: Text(
                         statusLabel,
@@ -1026,7 +1102,7 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
             style: TextStyle(
               fontSize: 12,
               color: isShortfall
-                  ? AppColors.expense
+                  ? context.appExpense
                   : context.appTextSecondary,
               fontWeight: isShortfall ? FontWeight.w600 : FontWeight.normal,
             ),
@@ -1042,7 +1118,8 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
             style: TextStyle(
               fontSize: 12,
               fontWeight: isShortfall ? FontWeight.w700 : FontWeight.w600,
-              color: isShortfall ? AppColors.expense : context.appTextPrimary,
+              color:
+                  isShortfall ? context.appExpense : context.appTextPrimary,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -1068,114 +1145,129 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-        contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
-        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        title: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: AppColors.warning.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.warning_amber_rounded,
-                  color: AppColors.warning, size: 20),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                ctx.tr('rec_dlg_insuff_title'),
-                style:
-                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) {
+        final isDark = ctx.isDarkMode;
+        final warnColor = isDark ? AppColors.goldGlow : AppColors.warning;
+        return AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          title: Row(
             children: [
-              Text(
-                ctx.tr('rec_dlg_insuff_sub', params: {'name': displayName}),
-                style: const TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 12),
               Container(
-                padding: const EdgeInsets.all(12),
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
-                  color: context.appBackground,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: context.appBorder),
+                  color: warnColor.withValues(alpha: 0.16),
+                  shape: BoxShape.circle,
                 ),
-                child: Column(
-                  children: [
-                    _buildBalanceInfoRow(
-                        ctx.tr('rec_dlg_pay_wallet'),
-                        WalletLocalizationHelper.localizeWalletWithContext(
-                            ctx, wallet)),
-                    const Divider(height: 14),
-                    _buildBalanceInfoRow(ctx.tr('rec_dlg_avail_bal'),
-                        AppFormatters.currency(wallet.balance)),
-                    const SizedBox(height: 4),
-                    _buildBalanceInfoRow(ctx.tr('rec_dlg_due_amt'),
-                        AppFormatters.currency(schedule.amount)),
-                    const Divider(height: 14),
-                    _buildBalanceInfoRow(
-                      ctx.tr('rec_dlg_shortfall'),
-                      AppFormatters.currency(shortfall),
-                      isShortfall: true,
-                    ),
-                  ],
-                ),
+                child: Icon(Icons.warning_amber_rounded,
+                    color: warnColor, size: 20),
               ),
-              const SizedBox(height: 10),
-              Text(
-                otherAvailableWallets.isNotEmpty
-                    ? ctx.tr('rec_dlg_insuff_hint_alt')
-                    : ctx.tr('rec_dlg_insuff_hint_topup'),
-                style:
-                    TextStyle(fontSize: 12, color: context.appTextSecondary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  ctx.tr('rec_dlg_insuff_title'),
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w700),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(ctx.tr('rec_dlg_later_btn')),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  ctx.tr('rec_dlg_insuff_sub', params: {'name': displayName}),
+                  style: const TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppColors.darkInputFill
+                        : context.appBackground,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.12)
+                          : context.appBorder,
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      _buildBalanceInfoRow(
+                          ctx.tr('rec_dlg_pay_wallet'),
+                          WalletLocalizationHelper.localizeWalletWithContext(
+                              ctx, wallet)),
+                      const Divider(height: 14),
+                      _buildBalanceInfoRow(ctx.tr('rec_dlg_avail_bal'),
+                          AppFormatters.currency(wallet.balance)),
+                      const SizedBox(height: 4),
+                      _buildBalanceInfoRow(ctx.tr('rec_dlg_due_amt'),
+                          AppFormatters.currency(schedule.amount)),
+                      const Divider(height: 14),
+                      _buildBalanceInfoRow(
+                        ctx.tr('rec_dlg_shortfall'),
+                        AppFormatters.currency(shortfall),
+                        isShortfall: true,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  otherAvailableWallets.isNotEmpty
+                      ? ctx.tr('rec_dlg_insuff_hint_alt')
+                      : ctx.tr('rec_dlg_insuff_hint_topup'),
+                  style:
+                      TextStyle(fontSize: 12, color: context.appTextSecondary),
+                ),
+              ],
+            ),
           ),
-          if (otherAvailableWallets.isNotEmpty)
-            OutlinedButton(
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(ctx.tr('rec_dlg_later_btn')),
+            ),
+            if (otherAvailableWallets.isNotEmpty)
+              OutlinedButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  _showSelectAlternativeWalletDialog(
+                    schedule: schedule,
+                    occurrenceDate: occurrenceDate,
+                    availableWallets: otherAvailableWallets,
+                  );
+                },
+                child: Text(ctx.tr('rec_dlg_switch_wallet_btn')),
+              ),
+            FilledButton(
               onPressed: () {
                 Navigator.of(ctx).pop();
-                _showSelectAlternativeWalletDialog(
-                  schedule: schedule,
-                  occurrenceDate: occurrenceDate,
-                  availableWallets: otherAvailableWallets,
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                      builder: (_) => const WalletManagementScreen()),
                 );
               },
-              child: Text(ctx.tr('rec_dlg_switch_wallet_btn')),
+              style: FilledButton.styleFrom(
+                backgroundColor: ctx.appAccent,
+                foregroundColor:
+                    isDark ? AppColors.darkBackground : Colors.white,
+              ),
+              child: Text(ctx.tr('rec_dlg_manage_wallets_btn')),
             ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                    builder: (_) => const WalletManagementScreen()),
-              );
-            },
-            style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
-            child: Text(ctx.tr('rec_dlg_manage_wallets_btn')),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 
@@ -1193,8 +1285,7 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
         actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         title: Row(
           children: [
-            const Icon(Icons.swap_horiz_rounded,
-                color: AppColors.primary, size: 22),
+            Icon(Icons.swap_horiz_rounded, color: ctx.appAccent, size: 22),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -1286,9 +1377,15 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                         padding: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 10),
                         decoration: BoxDecoration(
-                          color: context.appBackground,
+                          color: context.isDarkMode
+                              ? AppColors.darkInputFill
+                              : context.appBackground,
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: context.appBorder),
+                          border: Border.all(
+                            color: context.isDarkMode
+                                ? Colors.white.withValues(alpha: 0.12)
+                                : context.appBorder,
+                          ),
                         ),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1312,10 +1409,10 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                                 child: Text(
                                   AppFormatters.currency(w.balance),
                                   maxLines: 1,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.income,
+                                    color: context.appIncome,
                                   ),
                                 ),
                               ),
@@ -1378,15 +1475,18 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: (isIncome ? AppColors.income : AppColors.expense)
-                          .withValues(alpha: 0.12),
+                      color: (isIncome
+                              ? context.appIncome
+                              : context.appExpense)
+                          .withValues(
+                              alpha: context.isDarkMode ? 0.18 : 0.12),
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
                       isIncome
                           ? Icons.arrow_upward_rounded
                           : Icons.receipt_long_rounded,
-                      color: isIncome ? AppColors.income : AppColors.expense,
+                      color: isIncome ? context.appIncome : context.appExpense,
                       size: 20,
                     ),
                   ),
@@ -1417,9 +1517,15 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: context.appBackground,
+                        color: context.isDarkMode
+                            ? AppColors.darkInputFill
+                            : context.appBackground,
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: context.appBorder),
+                        border: Border.all(
+                          color: context.isDarkMode
+                              ? Colors.white.withValues(alpha: 0.12)
+                              : context.appBorder,
+                        ),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1444,8 +1550,8 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                             style: TextStyle(
                               fontWeight: FontWeight.w800,
                               color: isIncome
-                                  ? AppColors.income
-                                  : AppColors.expense,
+                                  ? context.appIncome
+                                  : context.appExpense,
                               fontSize: 18,
                               fontFeatures: const [
                                 FontFeature.tabularFigures()
@@ -1546,14 +1652,28 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                         },
                   style: FilledButton.styleFrom(
                     backgroundColor:
-                        isIncome ? AppColors.income : AppColors.expense,
+                        isIncome ? context.appIncome : context.appExpense,
+                    foregroundColor:
+                        (isIncome ? context.appIncome : context.appExpense)
+                                    .computeLuminance() >
+                                0.24
+                            ? AppColors.darkBackground
+                            : Colors.white,
                   ),
                   child: isSubmitting
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
+                            strokeWidth: 2,
+                            color: (isIncome
+                                            ? context.appIncome
+                                            : context.appExpense)
+                                        .computeLuminance() >
+                                    0.24
+                                ? AppColors.darkBackground
+                                : Colors.white,
+                          ),
                         )
                       : Text(ctx.tr('common_confirm')),
                 ),
@@ -1584,7 +1704,9 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: context.appBorder.withValues(alpha: 0.3),
+                color: context.isDarkMode
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : context.appBorder.withValues(alpha: 0.3),
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.skip_next_rounded, size: 20),
@@ -1669,7 +1791,11 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
               }
             },
             style: FilledButton.styleFrom(
-                backgroundColor: context.appTextSecondary),
+              backgroundColor: context.isDarkMode
+                  ? AppColors.slate600
+                  : context.appTextSecondary,
+              foregroundColor: Colors.white,
+            ),
             child: Text(ctx.tr('rec_dlg_skip_btn')),
           ),
         ],
@@ -1714,11 +1840,11 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.12),
+                color: ctx.appAccent.withValues(alpha: 0.14),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.edit_calendar_rounded,
-                  color: AppColors.primary, size: 20),
+              child: Icon(Icons.edit_calendar_rounded,
+                  color: ctx.appAccent, size: 20),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1761,20 +1887,21 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.08),
+                color: ctx.appAccent.withValues(
+                    alpha: ctx.isDarkMode ? 0.14 : 0.08),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.info_outline_rounded,
-                      size: 16, color: AppColors.primary),
+                  Icon(Icons.info_outline_rounded,
+                      size: 16, color: ctx.appAccent),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       ctx.tr('rec_dlg_defer_note'),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        color: AppColors.primary,
+                        color: ctx.appAccent,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -1827,7 +1954,11 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                 }
               }
             },
-            style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+            style: FilledButton.styleFrom(
+              backgroundColor: ctx.appAccent,
+              foregroundColor:
+                  ctx.isDarkMode ? AppColors.darkBackground : Colors.white,
+            ),
             child: Text(ctx.tr('rec_dlg_defer_btn')),
           ),
         ],
@@ -1856,14 +1987,28 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
         : upcomingList.take(maxPreviewItems).toList();
     final hiddenCount = upcomingList.length - visibleUpcoming.length;
 
+    final isDark = context.isDarkMode;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: context.appCard,
+        color: isDark ? null : context.appCard,
+        gradient: isDark
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  const Color(0xFF15223D).withValues(alpha: 0.88),
+                  const Color(0xFF0C1426).withValues(alpha: 0.94),
+                ],
+              )
+            : null,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: context.appBorder.withValues(alpha: 0.08),
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : context.appBorder.withValues(alpha: 0.08),
         ),
+        boxShadow: isDark ? AppColors.cardShadow(context) : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1877,11 +2022,16 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                 Container(
                   padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.12),
+                    color:
+                        context.appAccent.withValues(alpha: isDark ? 0.16 : 0.12),
                     borderRadius: BorderRadius.circular(8),
+                    border: isDark
+                        ? Border.all(
+                            color: context.appAccent.withValues(alpha: 0.36))
+                        : null,
                   ),
-                  child: const Icon(Icons.calendar_month_rounded,
-                      color: AppColors.primary, size: 18),
+                  child: Icon(Icons.calendar_month_rounded,
+                      color: context.appAccent, size: 18),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -1914,18 +2064,23 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.1),
+                      color: context.appAccent
+                          .withValues(alpha: isDark ? 0.16 : 0.10),
                       borderRadius: BorderRadius.circular(10),
+                      border: isDark
+                          ? Border.all(
+                              color: context.appAccent.withValues(alpha: 0.32))
+                          : null,
                     ),
                     child: Text(
                       context.tr(
                         'rec_count_items',
                         params: {'count': '${upcomingList.length}'},
                       ),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primary,
+                        fontWeight: FontWeight.w700,
+                        color: context.appAccent,
                       ),
                     ),
                   ),
@@ -1946,10 +2101,12 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
             Container(
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
-                color: context.appBackground,
+                color: isDark ? AppColors.darkInputFill : context.appBackground,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: context.appBorder.withValues(alpha: 0.08),
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.10)
+                      : context.appBorder.withValues(alpha: 0.08),
                 ),
               ),
               child: Row(
@@ -1970,7 +2127,7 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         decoration: BoxDecoration(
                           color: isSelected
-                              ? AppColors.primary
+                              ? context.appAccent
                               : Colors.transparent,
                           borderRadius: BorderRadius.circular(8),
                         ),
@@ -1982,11 +2139,14 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                           ),
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight:
-                                isSelected ? FontWeight.w600 : FontWeight.w500,
+                            fontWeight: FontWeight.w700,
                             color: isSelected
-                                ? Colors.white
-                                : context.appTextSecondary,
+                                ? (isDark
+                                    ? AppColors.darkBackground
+                                    : Colors.white)
+                                : (isDark
+                                    ? AppColors.darkTextPrimary
+                                    : context.appTextSecondary),
                           ),
                         ),
                       ),
@@ -2014,17 +2174,22 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
             else ...[
               Container(
                 decoration: BoxDecoration(
-                  color: context.appBackground.withValues(alpha: 0.45),
+                  color: isDark
+                      ? AppColors.darkInputFill.withValues(alpha: 0.65)
+                      : context.appBackground.withValues(alpha: 0.45),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: context.appBorder.withValues(alpha: 0.08),
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.10)
+                        : context.appBorder.withValues(alpha: 0.08),
                   ),
                 ),
                 child: Column(
                   children: List.generate(visibleUpcoming.length, (index) {
                     final item = visibleUpcoming[index];
                     final isIncome = item.schedule.type == 'income';
-                    final color = isIncome ? AppColors.income : AppColors.expense;
+                    final color =
+                        isIncome ? context.appIncome : context.appExpense;
                     final isManual = item.schedule.postingMode ==
                         RecurringTransactionSchedule.postingModeManual;
                     final wallet = wallets.firstWhere(
@@ -2079,7 +2244,8 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                           borderRadius: BorderRadius.circular(10),
                           child: Container(
                             color: isTargeted
-                                ? AppColors.primary.withValues(alpha: 0.06)
+                                ? context.appAccent
+                                    .withValues(alpha: isDark ? 0.14 : 0.06)
                                 : Colors.transparent,
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 10, vertical: 9),
@@ -2090,8 +2256,14 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                                   padding:
                                       const EdgeInsets.symmetric(vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: color.withValues(alpha: 0.1),
+                                    color: color.withValues(
+                                        alpha: isDark ? 0.16 : 0.10),
                                     borderRadius: BorderRadius.circular(8),
+                                    border: isDark
+                                        ? Border.all(
+                                            color:
+                                                color.withValues(alpha: 0.34))
+                                        : null,
                                   ),
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
@@ -2142,7 +2314,7 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                                         style: TextStyle(
                                           fontSize: 11,
                                           color: daysUntil <= 1
-                                              ? AppColors.expense
+                                              ? context.appExpense
                                               : context.appTextSecondary,
                                           fontWeight: daysUntil <= 1
                                               ? FontWeight.w600
@@ -2314,14 +2486,30 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
       return true;
     }).toList();
 
+    final isDark = context.isDarkMode;
+    final warnColor = isDark ? AppColors.goldGlow : Colors.orange.shade800;
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: context.appCard,
+        color: isDark ? null : context.appCard,
+        gradient: isDark
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  const Color(0xFF15223D).withValues(alpha: 0.88),
+                  const Color(0xFF0C1426).withValues(alpha: 0.94),
+                ],
+              )
+            : null,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: context.appBorder.withValues(alpha: 0.08),
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : context.appBorder.withValues(alpha: 0.08),
         ),
+        boxShadow: isDark ? AppColors.cardShadow(context) : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2335,11 +2523,16 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                 Container(
                   padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.12),
+                    color:
+                        context.appAccent.withValues(alpha: isDark ? 0.16 : 0.12),
                     borderRadius: BorderRadius.circular(8),
+                    border: isDark
+                        ? Border.all(
+                            color: context.appAccent.withValues(alpha: 0.36))
+                        : null,
                   ),
-                  child: const Icon(Icons.event_repeat_rounded,
-                      color: AppColors.primary, size: 18),
+                  child: Icon(Icons.event_repeat_rounded,
+                      color: context.appAccent, size: 18),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -2368,7 +2561,9 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: context.appBorder.withValues(alpha: 0.08),
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : context.appBorder.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
@@ -2379,7 +2574,9 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
-                      color: context.appTextSecondary,
+                      color: isDark
+                          ? AppColors.darkTextPrimary
+                          : context.appTextSecondary,
                     ),
                   ),
                 ),
@@ -2407,6 +2604,8 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                     final key = entry.$1;
                     final label = entry.$2;
                     final selected = _templateFilter == key;
+                    final selectedFg =
+                        isDark ? AppColors.darkBackground : Colors.white;
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
@@ -2414,22 +2613,28 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                           label,
                           style: TextStyle(
                             fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w700,
                             color: selected
-                                ? Colors.white
-                                : context.appTextSecondary,
+                                ? selectedFg
+                                : (isDark
+                                    ? AppColors.darkTextPrimary
+                                    : context.appTextSecondary),
                           ),
                         ),
                         selected: selected,
                         showCheckmark: false,
                         visualDensity: VisualDensity.compact,
                         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        selectedColor: AppColors.primary,
-                        backgroundColor: context.appBackground,
+                        selectedColor: context.appAccent,
+                        backgroundColor: isDark
+                            ? AppColors.darkInputFill
+                            : context.appBackground,
                         side: BorderSide(
                           color: selected
-                              ? AppColors.primary
-                              : context.appBorder.withValues(alpha: 0.14),
+                              ? context.appAccent
+                              : (isDark
+                                  ? Colors.white.withValues(alpha: 0.14)
+                                  : context.appBorder.withValues(alpha: 0.14)),
                         ),
                         onSelected: (_) =>
                             setState(() => _templateFilter = key),
@@ -2478,7 +2683,7 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
             else
               ...filteredSchedules.map((schedule) {
                 final isIncome = schedule.type == 'income';
-                final color = isIncome ? AppColors.income : AppColors.expense;
+                final color = isIncome ? context.appIncome : context.appExpense;
                 final wallet = wallets.firstWhere(
                   (w) => w.walletId == schedule.walletId,
                   orElse: () => Wallet(
@@ -2516,15 +2721,21 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                     margin: const EdgeInsets.only(bottom: 10),
                     decoration: BoxDecoration(
                       color: isTargeted
-                          ? AppColors.primary.withValues(alpha: 0.05)
-                          : context.appBackground.withValues(alpha: 0.45),
+                          ? context.appAccent
+                              .withValues(alpha: isDark ? 0.14 : 0.05)
+                          : (isDark
+                              ? AppColors.darkInputFill.withValues(alpha: 0.7)
+                              : context.appBackground.withValues(alpha: 0.45)),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: isTargeted
-                            ? AppColors.primary
+                            ? context.appAccent
                             : (isDueNow
-                                ? Colors.orange.withValues(alpha: 0.32)
-                                : context.appBorder.withValues(alpha: 0.12)),
+                                ? warnColor.withValues(alpha: 0.42)
+                                : (isDark
+                                    ? Colors.white.withValues(alpha: 0.10)
+                                    : context.appBorder
+                                        .withValues(alpha: 0.12))),
                         width: isTargeted ? 1.8 : 1.0,
                       ),
                     ),
@@ -2537,7 +2748,7 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 12, vertical: 5),
                             decoration: BoxDecoration(
-                              color: AppColors.primary.withValues(alpha: 0.12),
+                              color: context.appAccent.withValues(alpha: 0.14),
                               borderRadius: const BorderRadius.only(
                                 topLeft: Radius.circular(11),
                                 topRight: Radius.circular(11),
@@ -2545,18 +2756,18 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                             ),
                             child: Row(
                               children: [
-                                const Icon(Icons.notifications_active_rounded,
-                                    size: 13, color: AppColors.primary),
+                                Icon(Icons.notifications_active_rounded,
+                                    size: 13, color: context.appAccent),
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
                                     context.tr('rec_badge_from_notif'),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w600,
-                                      color: AppColors.primary,
+                                      color: context.appAccent,
                                     ),
                                   ),
                                 ),
@@ -2570,7 +2781,8 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                             children: [
                               CircleAvatar(
                                 radius: 16,
-                                backgroundColor: color.withValues(alpha: 0.12),
+                                backgroundColor: color.withValues(
+                                    alpha: isDark ? 0.18 : 0.12),
                                 child: Icon(
                                   isIncome
                                       ? Icons.account_balance_wallet_outlined
@@ -2608,13 +2820,14 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                                       fontSize: 14.5,
                                       color: schedule.isActive
                                           ? color
-                                          : Colors.grey,
+                                          : context.appTextSecondary,
                                     ),
                                   ),
                                 ),
                               ),
                               PopupMenuButton<String>(
-                                icon: const Icon(Icons.more_vert, size: 19),
+                                icon: Icon(Icons.more_vert,
+                                    size: 19, color: context.appTextSecondary),
                                 padding: EdgeInsets.zero,
                                 constraints: const BoxConstraints(),
                                 onSelected: (val) {
@@ -2629,7 +2842,7 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                                     _confirmDelete(schedule);
                                   }
                                 },
-                                itemBuilder: (context) => [
+                                itemBuilder: (ctx) => [
                                   PopupMenuItem(
                                     value: 'edit',
                                     child: Row(
@@ -2639,7 +2852,7 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Text(
-                                            context.tr('rec_menu_edit'),
+                                            ctx.tr('rec_menu_edit'),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                           ),
@@ -2661,8 +2874,8 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                                         Expanded(
                                           child: Text(
                                             schedule.isActive
-                                                ? context.tr('rec_menu_pause')
-                                                : context.tr('rec_menu_resume'),
+                                                ? ctx.tr('rec_menu_pause')
+                                                : ctx.tr('rec_menu_resume'),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                           ),
@@ -2674,17 +2887,16 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                                     value: 'delete',
                                     child: Row(
                                       children: [
-                                        const Icon(Icons.delete_outline,
-                                            size: 18,
-                                            color: AppColors.expense),
+                                        Icon(Icons.delete_outline,
+                                            size: 18, color: ctx.appExpense),
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Text(
-                                            context.tr('rec_menu_delete'),
+                                            ctx.tr('rec_menu_delete'),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                                color: AppColors.expense),
+                                            style: TextStyle(
+                                                color: ctx.appExpense),
                                           ),
                                         ),
                                       ],
@@ -2717,11 +2929,11 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                                     ? context.tr('rec_badge_manual')
                                     : context.tr('rec_badge_auto'),
                                 tint: isManual
-                                    ? Colors.orange
-                                    : AppColors.primary,
+                                    ? warnColor
+                                    : context.appAccent,
                                 textColor: isManual
-                                    ? Colors.orange.shade800
-                                    : AppColors.primary,
+                                    ? warnColor
+                                    : context.appAccent,
                               ),
                               _buildTemplatePill(
                                 icon: Icons.account_balance_wallet_outlined,
@@ -2757,8 +2969,8 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                                   color: !schedule.isActive
                                       ? context.appTextSecondary
                                       : (isDueNow
-                                          ? Colors.orange.shade700
-                                          : AppColors.primary),
+                                          ? warnColor
+                                          : context.appAccent),
                                   shape: BoxShape.circle,
                                 ),
                               ),
@@ -2784,7 +2996,7 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                                     color: !schedule.isActive
                                         ? context.appTextSecondary
                                         : (isDueNow
-                                            ? Colors.orange.shade800
+                                            ? warnColor
                                             : context.appTextPrimary),
                                   ),
                                 ),
@@ -2793,18 +3005,23 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                                 scale: 0.82,
                                 child: Switch(
                                   value: schedule.isActive,
-                                  activeThumbColor: Colors.white,
-                                  activeTrackColor: AppColors.primary,
+                                  activeThumbColor: isDark
+                                      ? AppColors.darkBackground
+                                      : Colors.white,
+                                  activeTrackColor: context.appAccent,
                                   inactiveThumbColor:
                                       context.appTextSecondary,
-                                  inactiveTrackColor: context.isDarkMode
+                                  inactiveTrackColor: isDark
                                       ? AppColors.slate700
                                       : AppColors.slate200,
                                   trackOutlineColor:
                                       WidgetStateProperty.resolveWith(
                                     (states) => schedule.isActive
-                                        ? AppColors.primary
-                                        : context.appBorder,
+                                        ? context.appAccent
+                                        : (isDark
+                                            ? Colors.white
+                                                .withValues(alpha: 0.18)
+                                            : context.appBorder),
                                   ),
                                   onChanged: isToggling
                                       ? null
@@ -2840,8 +3057,8 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
         actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         title: Row(
           children: [
-            const Icon(Icons.delete_outline_rounded,
-                color: AppColors.expense, size: 22),
+            Icon(Icons.delete_outline_rounded,
+                color: context.appExpense, size: 22),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -2877,7 +3094,12 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
                 );
               }
             },
-            style: FilledButton.styleFrom(backgroundColor: AppColors.expense),
+            style: FilledButton.styleFrom(
+              backgroundColor: context.appExpense,
+              foregroundColor: context.appExpense.computeLuminance() > 0.24
+                  ? AppColors.darkBackground
+                  : Colors.white,
+            ),
             child: Text(context.tr('common_delete')),
           ),
         ],
@@ -2892,9 +3114,13 @@ class _RecurringTransactionScreenState extends State<RecurringTransactionScreen>
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: context.appCard,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      backgroundColor:
+          context.isDarkMode ? AppColors.darkSurface : context.appCard,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: context.isDarkMode
+            ? BorderSide(color: Colors.white.withValues(alpha: 0.12))
+            : BorderSide.none,
       ),
       builder: (context) => _RecurringFormSheet(
         schedule: schedule,
@@ -3444,102 +3670,109 @@ class _RecurringFormSheetState extends State<_RecurringFormSheet> {
                         // Thẻ tóm tắt Ví & Cảnh báo số dư trực quan
                         if (selectedWallet != null) ...[
                           const SizedBox(height: 8),
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: (!isIncome &&
-                                      parsedAmount > 0 &&
-                                      parsedAmount > selectedWallet.balance)
-                                  ? AppColors.warning.withValues(alpha: 0.08)
-                                  : AppColors.primary.withValues(alpha: 0.06),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: (!isIncome &&
-                                        parsedAmount > 0 &&
-                                        parsedAmount > selectedWallet.balance)
-                                    ? AppColors.warning.withValues(alpha: 0.35)
-                                    : AppColors.primary.withValues(alpha: 0.2),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildSummaryLine(
-                                  isIncome
-                                      ? context.tr('rec_form_sum_wallet_inc')
-                                      : context.tr('rec_dlg_pay_wallet'),
-                                  WalletLocalizationHelper
-                                      .localizeWalletWithContext(
-                                          context, selectedWallet),
-                                ),
-                                _buildSummaryLine(
-                                  context.tr('rec_dlg_avail_bal'),
-                                  AppFormatters.currency(
-                                      selectedWallet.balance),
-                                  valueColor: selectedWallet.balance > 0
-                                      ? AppColors.income
-                                      : context.appTextPrimary,
-                                ),
-                                if (parsedAmount > 0) ...[
-                                  _buildSummaryLine(
-                                    context.tr(
-                                      isIncome
-                                          ? 'rec_form_sum_inc_cycle'
-                                          : 'rec_form_sum_exp_cycle',
-                                      params: {'cycle': cycleLabel},
-                                    ),
-                                    AppFormatters.currency(parsedAmount),
-                                    valueColor: isIncome
-                                        ? AppColors.income
-                                        : AppColors.expense,
+                          Builder(
+                            builder: (context) {
+                              final isDark = context.isDarkMode;
+                              final warnColor = isDark
+                                  ? AppColors.goldGlow
+                                  : AppColors.warning;
+                              final isShortfall = !isIncome &&
+                                  parsedAmount > 0 &&
+                                  parsedAmount > selectedWallet.balance;
+                              return Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: isShortfall
+                                      ? warnColor.withValues(
+                                          alpha: isDark ? 0.14 : 0.08)
+                                      : context.appAccent.withValues(
+                                          alpha: isDark ? 0.12 : 0.06),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isShortfall
+                                        ? warnColor.withValues(
+                                            alpha: isDark ? 0.42 : 0.35)
+                                        : context.appAccent.withValues(
+                                            alpha: isDark ? 0.32 : 0.2),
                                   ),
-                                  const Divider(height: 12),
-                                  if (!isIncome &&
-                                      parsedAmount > selectedWallet.balance)
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        const Icon(
-                                            Icons.warning_amber_rounded,
-                                            color: AppColors.warning,
-                                            size: 16),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: Text(
-                                            context.tr(
-                                              'rec_form_warn_shortfall',
-                                              params: {
-                                                'shortfall':
-                                                    AppFormatters.currency(
-                                                        parsedAmount -
-                                                            selectedWallet
-                                                                .balance),
-                                                'autoNote': _postingMode ==
-                                                        RecurringTransactionSchedule
-                                                            .postingModeAuto
-                                                    ? context.tr(
-                                                        'rec_form_warn_auto_note')
-                                                    : '',
-                                              },
-                                            ),
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600,
-                                              color: AppColors.warning,
-                                              height: 1.35,
-                                            ),
-                                          ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _buildSummaryLine(
+                                      isIncome
+                                          ? context.tr('rec_form_sum_wallet_inc')
+                                          : context.tr('rec_dlg_pay_wallet'),
+                                      WalletLocalizationHelper
+                                          .localizeWalletWithContext(
+                                              context, selectedWallet),
+                                    ),
+                                    _buildSummaryLine(
+                                      context.tr('rec_dlg_avail_bal'),
+                                      AppFormatters.currency(
+                                          selectedWallet.balance),
+                                      valueColor: selectedWallet.balance > 0
+                                          ? context.appIncome
+                                          : context.appTextPrimary,
+                                    ),
+                                    if (parsedAmount > 0) ...[
+                                      _buildSummaryLine(
+                                        context.tr(
+                                          isIncome
+                                              ? 'rec_form_sum_inc_cycle'
+                                              : 'rec_form_sum_exp_cycle',
+                                          params: {'cycle': cycleLabel},
                                         ),
-                                      ],
-                                    )
-                                  else if (!isIncome)
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        const Icon(Icons.info_outline_rounded,
-                                            color: AppColors.primary, size: 15),
+                                        AppFormatters.currency(parsedAmount),
+                                        valueColor: isIncome
+                                            ? context.appIncome
+                                            : context.appExpense,
+                                      ),
+                                      const Divider(height: 12),
+                                      if (isShortfall)
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Icon(Icons.warning_amber_rounded,
+                                                color: warnColor, size: 16),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: Text(
+                                                context.tr(
+                                                  'rec_form_warn_shortfall',
+                                                  params: {
+                                                    'shortfall':
+                                                        AppFormatters.currency(
+                                                            parsedAmount -
+                                                                selectedWallet
+                                                                    .balance),
+                                                    'autoNote': _postingMode ==
+                                                            RecurringTransactionSchedule
+                                                                .postingModeAuto
+                                                        ? context.tr(
+                                                            'rec_form_warn_auto_note')
+                                                        : '',
+                                                  },
+                                                ),
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: warnColor,
+                                                  height: 1.35,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        )
+                                      else if (!isIncome)
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Icon(Icons.info_outline_rounded,
+                                                color: context.appAccent,
+                                                size: 15),
                                         const SizedBox(width: 6),
                                         Expanded(
                                           child: Text(
@@ -3550,9 +3783,9 @@ class _RecurringFormSheetState extends State<_RecurringFormSheet> {
                                                     '${(selectedWallet.balance / parsedAmount).floor()}',
                                               },
                                             ),
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 11,
-                                              color: AppColors.primary,
+                                              color: context.appAccent,
                                               fontWeight: FontWeight.w500,
                                             ),
                                           ),
@@ -3564,9 +3797,9 @@ class _RecurringFormSheetState extends State<_RecurringFormSheet> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        const Icon(
+                                        Icon(
                                             Icons.check_circle_outline_rounded,
-                                            color: AppColors.income,
+                                            color: context.appIncome,
                                             size: 15),
                                         const SizedBox(width: 6),
                                         Expanded(
@@ -3580,9 +3813,9 @@ class _RecurringFormSheetState extends State<_RecurringFormSheet> {
                                                             parsedAmount),
                                               },
                                             ),
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 11,
-                                              color: AppColors.income,
+                                              color: context.appIncome,
                                               fontWeight: FontWeight.w600,
                                             ),
                                           ),
@@ -3592,6 +3825,8 @@ class _RecurringFormSheetState extends State<_RecurringFormSheet> {
                                 ],
                               ],
                             ),
+                              );
+                            },
                           ),
                         ],
                       ],
@@ -3611,10 +3846,10 @@ class _RecurringFormSheetState extends State<_RecurringFormSheet> {
                     if (catSnap.connectionState == ConnectionState.waiting &&
                         !catSnap.hasData &&
                         _cachedCategories.isEmpty) {
-                      return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
                         child:
-                            LinearProgressIndicator(color: AppColors.primary),
+                            LinearProgressIndicator(color: context.appAccent),
                       );
                     }
 
@@ -3634,19 +3869,22 @@ class _RecurringFormSheetState extends State<_RecurringFormSheet> {
                     }
 
                     if (categories.isEmpty) {
+                      final warnColor = context.isDarkMode
+                          ? AppColors.goldGlow
+                          : AppColors.warning;
                       return Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: AppColors.warning.withValues(alpha: 0.1),
+                          color: warnColor.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: AppColors.warning.withValues(alpha: 0.3),
+                            color: warnColor.withValues(alpha: 0.35),
                           ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.info_outline_rounded,
-                                color: AppColors.warning, size: 18),
+                            Icon(Icons.info_outline_rounded,
+                                color: warnColor, size: 18),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -3896,24 +4134,34 @@ class _RecurringFormSheetState extends State<_RecurringFormSheet> {
                 // Submit Button
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _isSaving ? null : _save,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    child: _isSaving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white),
-                          )
-                        : Text(
-                            widget.schedule == null
-                                ? context.tr('rec_form_save_btn')
-                                : context.tr('rec_form_update_btn'),
-                          ),
+                  child: Builder(
+                    builder: (context) {
+                      final isDark = context.isDarkMode;
+                      final fg =
+                          isDark ? AppColors.darkBackground : Colors.white;
+                      return FilledButton(
+                        onPressed: _isSaving ? null : _save,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: context.appAccent,
+                          foregroundColor: fg,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                        child: _isSaving
+                            ? SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: fg),
+                              )
+                            : Text(
+                                widget.schedule == null
+                                    ? context.tr('rec_form_save_btn')
+                                    : context.tr('rec_form_update_btn'),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700),
+                              ),
+                      );
+                    },
                   ),
                 ),
               ],
@@ -3947,235 +4195,340 @@ class RecurringHeroCard extends StatelessWidget {
     final expenseTotal = summary.estimatedMonthlyExpense;
     final incomeTotal = summary.estimatedMonthlyIncome;
 
+    final isDark = context.isDarkMode;
+    final dueBg = context.appExpense;
+    final dueFg = dueBg.computeLuminance() > 0.24
+        ? AppColors.darkBackground
+        : Colors.white;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF1F6F8B), Color(0xFF134A5D)],
+          colors: isDark
+              ? const [
+                  Color(0xFF0A3244),
+                  Color(0xFF0E1D3B),
+                  Color(0xFF1A143A),
+                ]
+              : const [Color(0xFF1F6F8B), Color(0xFF134A5D)],
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.2),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: isDark
+            ? Border.all(
+                color: AppColors.neonCyan.withValues(alpha: 0.34),
+                width: 1.15,
+              )
+            : null,
+        boxShadow: isDark
+            ? AppColors.heroShadow(isDark: true)
+            : [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.2),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: const Icon(Icons.event_repeat_rounded,
-                          color: Colors.white, size: 16),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        context.tr('rec_hero_planned_period'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.white.withValues(alpha: 0.9),
-                        ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: Stack(
+          children: [
+            if (isDark) ...[
+              Positioned(
+                top: -36,
+                right: -28,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 120,
+                    height: 120,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          AppColors.neonCyan.withValues(alpha: 0.20),
+                          Colors.transparent,
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
-              if (dueCount > 0)
-                Flexible(
-                  child: GestureDetector(
-                    onTap: onTapDueBadge,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.expense.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(20),
+              Positioned(
+                bottom: -36,
+                left: -20,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 110,
+                    height: 110,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          AppColors.violetGlow.withValues(alpha: 0.18),
+                          Colors.transparent,
+                        ],
                       ),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
                         child: Row(
-                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.warning_amber_rounded,
-                                color: Colors.white, size: 12),
-                            const SizedBox(width: 4),
-                            Text(
-                              context.tr(
-                                'rec_hero_pending_badge',
-                                params: {'count': dueCount.toString()},
+                            Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? AppColors.neonCyan.withValues(alpha: 0.16)
+                                    : Colors.white.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(9),
+                                border: isDark
+                                    ? Border.all(
+                                        color: AppColors.neonCyan
+                                            .withValues(alpha: 0.36),
+                                      )
+                                    : null,
                               ),
-                              maxLines: 1,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
+                              child: Icon(Icons.event_repeat_rounded,
+                                  color: isDark
+                                      ? AppColors.neonCyan
+                                      : Colors.white,
+                                  size: 16),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                context.tr('rec_hero_planned_period'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: Colors.white.withValues(alpha: 0.9),
+                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
-                    ),
-                  ),
-                )
-              else
-                Flexible(
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        context.tr(
-                          'rec_hero_active_badge',
-                          params: {'count': summary.activeCount.toString()},
-                        ),
-                        maxLines: 1,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
-            transitionBuilder: (child, anim) =>
-                FadeTransition(opacity: anim, child: child),
-            child: FittedBox(
-              key: ValueKey('hero_expense_${expenseTotal.round()}'),
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                AppFormatters.compactCurrency(expenseTotal, unit: '₫'),
-                style: const TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                  letterSpacing: -0.5,
-                ),
-              ),
-            ),
-          ),
-          if (summary.hasWeeklySchedules) ...[
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 12,
-                  color: Colors.white.withValues(alpha: 0.78),
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    context.tr(
-                      'rec_hero_weekly_converted_note',
-                      params: {'count': summary.activeWeeklyCount.toString()},
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      color: Colors.white.withValues(alpha: 0.8),
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Flexible(
-                  flex: 6,
-                  child: Row(
-                    children: [
-                      const Icon(Icons.arrow_downward_rounded,
-                          color: Color(0xFF56D69B), size: 13),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          context.tr(
-                            'rec_hero_income_sub',
-                            params: {
-                              'amount': AppFormatters.compactCurrency(
-                                  incomeTotal,
-                                  unit: '₫')
-                            },
+                      const SizedBox(width: 8),
+                      if (dueCount > 0)
+                        Flexible(
+                          child: GestureDetector(
+                            onTap: onTapDueBadge,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? dueBg
+                                    : AppColors.expense.withValues(alpha: 0.92),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.warning_amber_rounded,
+                                        color: isDark ? dueFg : Colors.white,
+                                        size: 12),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      context.tr(
+                                        'rec_hero_pending_badge',
+                                        params: {'count': dueCount.toString()},
+                                      ),
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: isDark ? dueFg : Colors.white,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white.withValues(alpha: 0.95),
+                        )
+                      else
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppColors.darkBackground
+                                      .withValues(alpha: 0.45)
+                                  : Colors.white.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(20),
+                              border: isDark
+                                  ? Border.all(
+                                      color: AppColors.neonCyan
+                                          .withValues(alpha: 0.32),
+                                    )
+                                  : null,
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                context.tr(
+                                  'rec_hero_active_badge',
+                                  params: {
+                                    'count': summary.activeCount.toString()
+                                  },
+                                ),
+                                maxLines: 1,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  flex: 4,
-                  child: Text(
-                    context.tr(
-                      'rec_hero_active_ratio',
-                      params: {
-                        'active': summary.activeCount.toString(),
-                        'total': schedules.length.toString(),
-                      },
-                    ),
-                    textAlign: TextAlign.end,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: Colors.white.withValues(alpha: 0.85),
+                  const SizedBox(height: 8),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    transitionBuilder: (child, anim) =>
+                        FadeTransition(opacity: anim, child: child),
+                    child: FittedBox(
+                      key: ValueKey('hero_expense_${expenseTotal.round()}'),
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        AppFormatters.compactCurrency(expenseTotal, unit: '₫'),
+                        style: const TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: -0.5,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                  if (summary.hasWeeklySchedules) ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 12,
+                          color: Colors.white.withValues(alpha: 0.78),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            context.tr(
+                              'rec_hero_weekly_converted_note',
+                              params: {
+                                'count': summary.activeWeeklyCount.toString()
+                              },
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: Colors.white.withValues(alpha: 0.8),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppColors.darkBackground.withValues(alpha: 0.42)
+                          : Colors.white.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: isDark
+                          ? Border.all(
+                              color: Colors.white.withValues(alpha: 0.10))
+                          : null,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          flex: 6,
+                          child: Row(
+                            children: [
+                              Icon(Icons.arrow_downward_rounded,
+                                  color: isDark
+                                      ? AppColors.emeraldBright
+                                      : const Color(0xFF56D69B),
+                                  size: 13),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  context.tr(
+                                    'rec_hero_income_sub',
+                                    params: {
+                                      'amount': AppFormatters.compactCurrency(
+                                          incomeTotal,
+                                          unit: '₫')
+                                    },
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white.withValues(alpha: 0.95),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          flex: 4,
+                          child: Text(
+                            context.tr(
+                              'rec_hero_active_ratio',
+                              params: {
+                                'active': summary.activeCount.toString(),
+                                'total': schedules.length.toString(),
+                              },
+                            ),
+                            textAlign: TextAlign.end,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Colors.white.withValues(alpha: 0.85),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -58,10 +58,10 @@ class BudgetProgressCard extends StatelessWidget {
     final remaining = budget.remaining(spentAmount);
 
     final Color statusColor = isOver
-        ? AppColors.expense
+        ? context.appExpense
         : isNear
-            ? AppColors.warning
-            : AppColors.income;
+            ? (context.isDarkMode ? AppColors.goldGlow : AppColors.warning)
+            : context.appIncome;
 
     final String statusLabel = isOver
         ? context.tr('budget_card_over')
@@ -70,12 +70,20 @@ class BudgetProgressCard extends StatelessWidget {
             : context.tr('budget_card_safe');
 
     final Color cardBorderColor = isOver
-        ? AppColors.expense.withAlpha(100)
+        ? context.appExpense.withValues(alpha: context.isDarkMode ? 0.45 : 0.4)
         : isNear
-            ? AppColors.warning.withAlpha(100)
-            : context.appBorder;
+            ? (context.isDarkMode ? AppColors.goldGlow : AppColors.warning)
+                .withValues(alpha: context.isDarkMode ? 0.45 : 0.4)
+            : (context.isDarkMode
+                ? Colors.white.withValues(alpha: 0.12)
+                : context.appBorder);
 
-    final Color catColor = category != null ? Color(category!.color) : AppColors.slate500;
+    final Color rawCatColor =
+        category != null ? Color(category!.color) : AppColors.slate500;
+    final hsl = HSLColor.fromColor(rawCatColor);
+    final Color catColor = context.isDarkMode && hsl.lightness < 0.62
+        ? hsl.withLightness(0.66).toColor()
+        : rawCatColor;
 
     return AppCard(
       onTap: onTap,
@@ -91,8 +99,24 @@ class BudgetProgressCard extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: catColor.withAlpha(context.isDarkMode ? 50 : 30),
+                  color: catColor.withValues(
+                    alpha: context.isDarkMode ? 0.18 : 0.12,
+                  ),
                   borderRadius: BorderRadius.circular(14),
+                  border: context.isDarkMode
+                      ? Border.all(
+                          color: catColor.withValues(alpha: 0.38),
+                          width: 1.1,
+                        )
+                      : null,
+                  boxShadow: context.isDarkMode
+                      ? [
+                          BoxShadow(
+                            color: catColor.withValues(alpha: 0.18),
+                            blurRadius: 10,
+                          ),
+                        ]
+                      : null,
                 ),
                 child: Icon(_getCategoryIcon(category?.icon), color: catColor, size: 22),
               ),
@@ -101,44 +125,51 @@ class BudgetProgressCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Flexible(
-                          child: Text(
-                            category != null
-                                ? CategoryLocalizationHelper
-                                    .localizeNameWithContext(
-                                        context, category!.name)
-                                : context.tr('budget_card_default_category'),
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 15,
-                              color: category != null
-                                  ? context.appTextPrimary
-                                  : context.appTextSecondary,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                        Text(
+                          category != null
+                              ? CategoryLocalizationHelper
+                                  .localizeNameWithContext(
+                                      context, category!.name)
+                              : context.tr('budget_card_default_category'),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
+                            color: category != null
+                                ? context.appTextPrimary
+                                : context.appTextSecondary,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        if (category == null) ...[
-                          const SizedBox(width: 6),
+                        if (category == null)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: AppColors.expenseBackground,
+                              color: context.appExpense.withValues(
+                                alpha: context.isDarkMode ? 0.18 : 0.10,
+                              ),
                               borderRadius: BorderRadius.circular(6),
+                              border: context.isDarkMode
+                                  ? Border.all(
+                                      color: context.appExpense
+                                          .withValues(alpha: 0.35),
+                                    )
+                                  : null,
                             ),
                             child: Text(
                               context.tr('budget_card_deleted'),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
-                                color: AppColors.expense,
+                                color: context.appExpense,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 3),
@@ -265,7 +296,7 @@ class BudgetProgressCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: isOver ? AppColors.expense : context.appTextSecondary,
+                    color: isOver ? context.appExpense : context.appTextSecondary,
                   ),
                 ),
               ),

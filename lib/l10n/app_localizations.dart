@@ -466,6 +466,19 @@ class AppLocalizations {
     'tx_detail_delete_goal_msg':
         'Xóa giao dịch này sẽ hoàn tác cả số dư ví lẫn tiến độ mục tiêu tiết kiệm liên quan.',
     'tx_detail_delete_msg': 'Hành động này không thể hoàn tác.',
+    'tx_detail_dep_locked_banner':
+        'Một phần hoặc toàn bộ tiền từ khoản nạp này đã được rút khỏi mục tiêu (còn có thể rút từ ví này: {remaining}). Để lấy nốt tiền về ví hãy dùng chức năng Rút tiền; để hủy lệnh nạp hãy xóa giao dịch rút liên quan trước.',
+    'tx_detail_dep_blocked_title': 'Không thể xóa trực tiếp giao dịch nạp',
+    'tx_detail_dep_blocked_desc_with_rem':
+        'Khoản nạp {amount} này đã có giao dịch rút phụ thuộc (hiện còn {remaining} có thể rút từ ví này trong mục tiêu). Xóa trực tiếp sẽ làm lệch số dư hoặc để lại giao dịch rút không có nguồn.',
+    'tx_detail_dep_blocked_desc_generic':
+        'Một phần hoặc toàn bộ tiền từ khoản nạp này đã được rút khỏi mục tiêu. Xóa trực tiếp sẽ làm lệch số dư hoặc để lại giao dịch rút không có nguồn.',
+    'tx_detail_dep_blocked_options_title': 'Bạn có thể chọn 1 trong 2 cách sau:',
+    'tx_detail_dep_blocked_opt1':
+        'Muốn lấy nốt tiền về ví: vào Mục tiêu tiết kiệm → chọn Rút tiền.',
+    'tx_detail_dep_blocked_opt2':
+        'Muốn hủy sạch chuỗi nạp – rút: xóa giao dịch Rút mục tiêu liên quan trước, rồi quay lại xóa giao dịch Nạp này.',
+    'tx_detail_understood': 'Đã hiểu',
     'home_view_all_count': 'Xem toàn bộ {count} giao dịch',
     'home_greet_morning': 'Chào buổi sáng',
     'home_greet_afternoon': 'Chào buổi chiều',
@@ -497,6 +510,16 @@ class AppLocalizations {
     'home_finai_title': 'Trợ lý FinAI',
     'home_finai_badge': 'Thông minh',
     'home_finai_sub': 'Xem điểm sức khỏe tài chính và gợi ý tối ưu chi tiêu.',
+    'home_savings_rate_label': 'Tích lũy {rate}%',
+    'home_finai_period_tag': 'Phân tích Th{month}',
+    'home_finai_insight_surplus':
+        'Tích lũy đạt {rate}% thu nhập ({net}). {topCat} chiếm {pct}% chi tiêu — xem gợi ý tối ưu.',
+    'home_finai_insight_deficit':
+        'Chi tiêu vượt thu nhập {net} trong tháng này. {topCat} chiếm {pct}% — xem phân tích chi tiết.',
+    'home_finai_insight_simple':
+        'Tích lũy đạt {rate}% thu nhập ({net}) trong tháng này — xem phân tích chi tiết.',
+    'home_tx_today_time': 'Hôm nay, {time}',
+    'home_tx_yesterday_time': 'Hôm qua, {time}',
     'common_other': 'Khác',
     'tx_detail_badge_transfer': 'Chuyển tiền',
 
@@ -510,6 +533,8 @@ class AppLocalizations {
     'add_tx_ocr_fail': 'Không thể trích xuất thông tin hoá đơn',
     'add_tx_ocr_no_network':
         'Không có kết nối mạng. Vui lòng kiểm tra Internet và thử lại.',
+    'add_tx_ocr_server_busy':
+        'Máy chủ AI đang quá tải tạm thời hoặc phản hồi chậm (503/Timeout). Vui lòng thử lại sau ít giây.',
     'add_tx_ocr_err': 'Lỗi khi trích xuất hoá đơn: {error}',
     'add_tx_numpad_expense': 'Nhập số tiền chi tiêu',
     'add_tx_numpad_income': 'Nhập số tiền thu nhập',
@@ -571,6 +596,34 @@ class AppLocalizations {
     'add_tx_ai_extracting': 'Đang trích xuất hóa đơn bằng AI...',
     'add_tx_retake_photo': 'Chụp lại',
     'add_tx_remove_photo': 'Xóa ảnh',
+    'ocr_doc_retail_pos': 'Hóa đơn bán lẻ',
+    'ocr_doc_bank_transfer': 'Chuyển khoản điện tử',
+    'ocr_doc_ecommerce': 'Đơn hàng trực tuyến',
+    'ocr_doc_utility_bill': 'Hóa đơn dịch vụ',
+    'ocr_doc_other': 'Biên lai thanh toán',
+    'ocr_preview_title': 'Chi tiết hóa đơn trích xuất',
+    'ocr_detail_section': 'Chi tiết hóa đơn / Biên lai',
+    'ocr_receipt_no': 'Số HĐ / Mã GD',
+    'ocr_items_header': 'Danh sách mặt hàng ({count})',
+    'ocr_subtotal': 'Tạm tính',
+    'ocr_discount': 'Giảm giá',
+    'ocr_tax': 'Thuế VAT',
+    'ocr_service_fee': 'Phí dịch vụ / giao hàng',
+    'ocr_total': 'Tổng thanh toán',
+    'ocr_payment_source': 'Nguồn thanh toán',
+    'ocr_counterparty_expense': 'Đơn vị / Người nhận',
+    'ocr_counterparty_income': 'Người gửi',
+    'ocr_counterparty_account': 'Tài khoản đối tác',
+    'ocr_counterparty_bank': 'Ngân hàng nhận',
+    'ocr_transfer_content': 'Nội dung chuyển khoản',
+    'ocr_transfer_summary': 'Diễn giải',
+    'ocr_total_mismatch_warn':
+        'Tổng cộng từ các mục ({expected}) khác với tổng hóa đơn ({total}). Vui lòng kiểm tra lại số tiền.',
+    'ocr_foreign_currency_warn':
+        'Hóa đơn đang tính theo ngoại tệ ({currency}). Vui lòng kiểm tra số tiền quy đổi VNĐ trước khi lưu.',
+    'ocr_item_qty_unit': 'SL: {qty} × {unit}',
+    'ocr_item_qty_only': 'SL: {qty}',
+    'ocr_item_unit_only': 'Đơn giá: {unit}',
 
     // --- LỊCH SỬ GIAO DỊCH (TRANSACTION LIST) ---
     'tx_list_export_ok': 'Đã xuất file CSV thành công',
@@ -1503,9 +1556,15 @@ class AppLocalizations {
     'svc_tbl_undo_trf':
         'Số dư ví đích không đủ để hoàn tác giao dịch chuyển tiền này.',
     'svc_tbl_del_goal_dep':
-        'Không thể xóa giao dịch nạp tiền này vì một phần hoặc toàn bộ số tiền từ nguồn ví này đã được rút khỏi mục tiêu.',
+        'Không thể xóa giao dịch nạp tiền này vì một phần hoặc toàn bộ số tiền từ nguồn ví này đã được rút khỏi mục tiêu. Vui lòng xóa giao dịch rút trước.',
+    'svc_tbl_del_goal_missing':
+        'Mục tiêu tiết kiệm liên kết đã bị xóa, không thể hoàn tác giao dịch này.',
     'svc_tbl_undo_goal_wdr':
         'Số dư trong ví không đủ để hoàn tác giao dịch rút tiền mục tiêu này.',
+    'svc_tbl_undo_goal_wdr_over_target':
+        'Không thể hoàn tác giao dịch rút này vì số tiền tích lũy của mục tiêu sẽ vượt quá số tiền đích.',
+    'svc_fs_goal_del_has_balance':
+        'Mục tiêu vẫn còn tiền tích lũy. Vui lòng rút hết tiền về ví nguồn trước khi xóa mục tiêu.',
     'svc_tbl_linked_wallet': 'Ví liên kết',
     'svc_tbl_pay_wallet': 'Ví thanh toán',
     'svc_tbl_edit_goal_blocked':
@@ -2662,6 +2721,20 @@ class AppLocalizations {
     'tx_detail_delete_goal_msg':
         'Deleting this transaction will also revert the linked wallet balance and saving goal progress.',
     'tx_detail_delete_msg': 'This action cannot be undone.',
+    'tx_detail_dep_locked_banner':
+        'Part or all of this deposit has already been withdrawn from the goal (remaining withdrawable from this wallet: {remaining}). Use Withdraw to return the rest, or delete the withdrawal transaction first to cancel this deposit.',
+    'tx_detail_dep_blocked_title': 'Cannot delete this deposit directly',
+    'tx_detail_dep_blocked_desc_with_rem':
+        'This {amount} deposit already has dependent withdrawals ({remaining} remains withdrawable from this wallet in the goal). Deleting it directly would cause a balance mismatch or leave an orphaned withdrawal.',
+    'tx_detail_dep_blocked_desc_generic':
+        'Part or all of this deposit has already been withdrawn from the goal. Deleting it directly would cause a balance mismatch or leave an orphaned withdrawal.',
+    'tx_detail_dep_blocked_options_title':
+        'You can choose one of these two options:',
+    'tx_detail_dep_blocked_opt1':
+        'To return the remaining funds to your wallet: open Saving Goals → tap Withdraw.',
+    'tx_detail_dep_blocked_opt2':
+        'To cancel the entire deposit–withdrawal flow: delete the related Goal Withdrawal first, then delete this deposit.',
+    'tx_detail_understood': 'Got it',
     'home_view_all_count': 'View all {count} transactions',
     'home_greet_morning': 'Good morning',
     'home_greet_afternoon': 'Good afternoon',
@@ -2693,6 +2766,16 @@ class AppLocalizations {
     'home_finai_title': 'FinAI Assistant',
     'home_finai_badge': 'Smart',
     'home_finai_sub': 'View financial health score and tailored spending tips.',
+    'home_savings_rate_label': 'Saved {rate}%',
+    'home_finai_period_tag': 'Month {month}',
+    'home_finai_insight_surplus':
+        'Savings reached {rate}% of income ({net}). {topCat} is {pct}% of spending — view optimization tips.',
+    'home_finai_insight_deficit':
+        'Spending exceeds income by {net} this month. {topCat} is {pct}% — review detailed insights.',
+    'home_finai_insight_simple':
+        'Savings reached {rate}% of income ({net}) this month — view detailed insights.',
+    'home_tx_today_time': 'Today, {time}',
+    'home_tx_yesterday_time': 'Yesterday, {time}',
     'common_other': 'Other',
     'tx_detail_badge_transfer': 'Transfer',
 
@@ -2706,6 +2789,8 @@ class AppLocalizations {
     'add_tx_ocr_fail': 'Could not extract receipt details',
     'add_tx_ocr_no_network':
         'No internet connection. Please check your connection and try again.',
+    'add_tx_ocr_server_busy':
+        'AI server is temporarily busy or slow to respond (503/Timeout). Please try again in a few seconds.',
     'add_tx_ocr_err': 'Error extracting receipt: {error}',
     'add_tx_numpad_expense': 'Enter expense amount',
     'add_tx_numpad_income': 'Enter income amount',
@@ -2767,6 +2852,34 @@ class AppLocalizations {
     'add_tx_ai_extracting': 'Extracting receipt with AI...',
     'add_tx_retake_photo': 'Retake',
     'add_tx_remove_photo': 'Remove photo',
+    'ocr_doc_retail_pos': 'Retail Receipt',
+    'ocr_doc_bank_transfer': 'Electronic Transfer',
+    'ocr_doc_ecommerce': 'Online Order',
+    'ocr_doc_utility_bill': 'Utility Bill',
+    'ocr_doc_other': 'Payment Receipt',
+    'ocr_preview_title': 'Extracted Receipt Breakdown',
+    'ocr_detail_section': 'Receipt / Transfer Details',
+    'ocr_receipt_no': 'Receipt / Ref No.',
+    'ocr_items_header': 'Items ({count})',
+    'ocr_subtotal': 'Subtotal',
+    'ocr_discount': 'Discount',
+    'ocr_tax': 'VAT / Tax',
+    'ocr_service_fee': 'Service / Delivery Fee',
+    'ocr_total': 'Total Paid',
+    'ocr_payment_source': 'Payment Source',
+    'ocr_counterparty_expense': 'Recipient',
+    'ocr_counterparty_income': 'Sender',
+    'ocr_counterparty_account': 'Counterparty Account',
+    'ocr_counterparty_bank': 'Beneficiary Bank',
+    'ocr_transfer_content': 'Transfer Note',
+    'ocr_transfer_summary': 'Summary',
+    'ocr_total_mismatch_warn':
+        'Calculated sum ({expected}) differs from receipt total ({total}). Please verify the amount.',
+    'ocr_foreign_currency_warn':
+        'This receipt is in {currency}. Please verify the VND equivalent before saving.',
+    'ocr_item_qty_unit': 'Qty: {qty} × {unit}',
+    'ocr_item_qty_only': 'Qty: {qty}',
+    'ocr_item_unit_only': 'Unit: {unit}',
 
     // --- TRANSACTION LIST ---
     'tx_list_export_ok': 'CSV exported successfully',
@@ -3684,9 +3797,15 @@ class AppLocalizations {
     'svc_tbl_undo_trf':
         'Insufficient destination wallet balance to revert this transfer.',
     'svc_tbl_del_goal_dep':
-        'Cannot delete this deposit because part or all of the funds from this wallet were already withdrawn.',
+        'Cannot delete this deposit because part or all of the funds from this wallet were already withdrawn. Please delete the withdrawal transaction first.',
+    'svc_tbl_del_goal_missing':
+        'The linked saving goal has been deleted, so this transaction cannot be reverted.',
     'svc_tbl_undo_goal_wdr':
         'Insufficient wallet balance to revert this goal withdrawal.',
+    'svc_tbl_undo_goal_wdr_over_target':
+        'Cannot revert this withdrawal because the saving goal would exceed its target amount.',
+    'svc_fs_goal_del_has_balance':
+        'This saving goal still holds funds. Please withdraw all funds back to their source wallets before deleting.',
     'svc_tbl_linked_wallet': 'Linked Wallet',
     'svc_tbl_pay_wallet': 'Payment Wallet',
     'svc_tbl_edit_goal_blocked':

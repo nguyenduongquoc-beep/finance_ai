@@ -44,12 +44,28 @@ class BudgetMonthSelector extends StatelessWidget {
       );
     }
 
+    final isDark = context.isDarkMode;
     return Container(
       height: 64,
       decoration: BoxDecoration(
-        color: context.appCard,
+        color: isDark ? null : context.appCard,
+        gradient: isDark
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  const Color(0xFF15223D).withValues(alpha: 0.88),
+                  const Color(0xFF0C1426).withValues(alpha: 0.94),
+                ],
+              )
+            : null,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: context.appBorder),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : context.appBorder,
+        ),
+        boxShadow: isDark ? AppColors.cardShadow(context) : null,
       ),
       child: Row(
         children: [
@@ -69,8 +85,8 @@ class BudgetMonthSelector extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.calendar_month_rounded,
-                            size: 18, color: AppColors.primary),
+                        Icon(Icons.calendar_month_rounded,
+                            size: 18, color: context.appAccent),
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
@@ -102,8 +118,10 @@ class BudgetMonthSelector extends StatelessWidget {
                       maxLines: 1,
                       style: TextStyle(
                         fontSize: 12,
-                        fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500,
-                        color: isCurrent ? AppColors.primary : context.appTextSecondary,
+                        fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                        color: isCurrent
+                            ? context.appAccent
+                            : context.appTextSecondary,
                       ),
                     ),
                   ],

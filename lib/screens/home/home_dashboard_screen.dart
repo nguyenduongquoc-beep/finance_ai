@@ -12,6 +12,7 @@ import '../../models/wallet_model.dart';
 import '../../services/firestore_service.dart';
 import '../../services/local_notification_service.dart';
 import '../../services/support_service.dart';
+import '../../utils/category_icons.dart';
 import '../../utils/category_localization_helper.dart';
 import '../../utils/constants.dart';
 import '../../utils/formatters.dart';
@@ -220,10 +221,73 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isDark = context.isDarkMode;
     return Scaffold(
       backgroundColor: context.appBackground,
-      body: SafeArea(
-        child: StreamBuilder<AppUser?>(
+      body: Stack(
+        children: [
+          if (isDark)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Stack(
+                  children: [
+                    Positioned(
+                      top: -110,
+                      left: -80,
+                      child: Container(
+                        width: 320,
+                        height: 320,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              AppColors.neonCyan.withValues(alpha: 0.13),
+                              AppColors.neonCyan.withValues(alpha: 0.0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 140,
+                      right: -100,
+                      child: Container(
+                        width: 340,
+                        height: 340,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              AppColors.violetGlow.withValues(alpha: 0.14),
+                              AppColors.violetGlow.withValues(alpha: 0.0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      bottom: -90,
+                      left: -60,
+                      child: Container(
+                        width: 280,
+                        height: 280,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              AppColors.emeraldGlow.withValues(alpha: 0.08),
+                              AppColors.emeraldGlow.withValues(alpha: 0.0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          SafeArea(
+            child: StreamBuilder<AppUser?>(
           stream: _userStream,
           builder: (context, userSnapshot) {
             if (userSnapshot.hasError) {
@@ -302,7 +366,9 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
               },
             );
           },
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -324,36 +390,60 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     final selectedDate = _selectedMonthDate;
     final activeWalletsCount = wallets.where((w) => w.isActive).length;
 
+    // Tính danh mục chi lớn nhất trong tháng hiện tại cho nhận định FinAI thực tế
+    final currentExpenseTxs =
+        recentTransactions.where((tx) => tx.type == 'expense');
+    final currentExpTotals = <String, double>{};
+    for (final tx in currentExpenseTxs) {
+      final cat = categories
+          .where((c) => c.categoryId == tx.categoryId)
+          .firstOrNull;
+      final label = cat != null
+          ? CategoryLocalizationHelper.localizeNameWithContext(context, cat.name)
+          : context.tr('common_other');
+      currentExpTotals[label] = (currentExpTotals[label] ?? 0) + tx.amount;
+    }
+    String? topExpCategory;
+    int topExpPct = 0;
+    if (expense > 0 && currentExpTotals.isNotEmpty) {
+      final topEntry = currentExpTotals.entries
+          .reduce((a, b) => a.value >= b.value ? a : b);
+      topExpCategory = topEntry.key;
+      topExpPct = ((topEntry.value / expense) * 100).round().clamp(1, 100);
+    }
+
+    final visibleRecent = recentTransactions.take(4).toList();
+
     return RefreshIndicator(
       onRefresh: _handleRefresh,
-      color: AppColors.primary,
+      color: context.appAccent,
       backgroundColor: context.appCard,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
         ),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 112),
         children: [
           _buildHeader(user),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
           _buildBalanceHero(
             balance: balance,
             income: income,
             expense: expense,
             activeWalletsCount: activeWalletsCount,
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 22),
           _sectionTitle(context.tr('home_quick_actions')),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           _buildQuickActions(),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           _buildMonthlyOverview(
             net: net,
             income: income,
             expense: expense,
             transactionCount: recentTransactions.length,
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
           _buildTrendPanel(
             chartData: chartData,
             monthLabels: _buildMonthLabels(),
@@ -361,13 +451,13 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
             selectedDate: selectedDate,
             isLoading: isHistoryLoading,
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
           _buildCategoryPanel(
             selectedMonthTransactions,
             categories,
             selectedDate,
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 22),
           _sectionTitle(
             context.tr('home_recent_transactions'),
             actionText: context.tr('home_view_all'),
@@ -376,14 +466,11 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
               const TransactionListScreen(),
             ),
           ),
-          const SizedBox(height: 8),
-          if (recentTransactions.isEmpty)
-            Container(
-              decoration: BoxDecoration(
-                color: context.appCard,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: context.appBorder),
-              ),
+          const SizedBox(height: 10),
+          if (visibleRecent.isEmpty)
+            AppCard(
+              padding: EdgeInsets.zero,
+              borderRadius: AppColors.radiusCard,
               child: AppEmptyState(
                 title: context.tr('home_no_transactions'),
                 subtitle: context.tr('home_no_transactions_sub'),
@@ -393,33 +480,55 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
               ),
             )
           else ...[
-            ...recentTransactions.take(4).map(
-                  (transaction) => TransactionCard(
-                    margin: const EdgeInsets.symmetric(vertical: 4),
-                    transaction: transaction,
-                    wallet: wallets
-                        .where((w) => w.walletId == transaction.walletId)
-                        .firstOrNull,
-                    onTap: () => _navigateTo(
-                      context,
-                      TransactionDetailScreen(transaction: transaction),
-                    ),
-                    category: categories
-                        .where((category) =>
-                            category.categoryId == transaction.categoryId)
-                        .firstOrNull,
-                  ),
+            AppCard(
+              padding: EdgeInsets.zero,
+              borderRadius: AppColors.radiusCard,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppColors.radiusCard),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (int i = 0; i < visibleRecent.length; i++) ...[
+                      TransactionCard(
+                        embedded: true,
+                        transaction: visibleRecent[i],
+                        wallet: wallets
+                            .where((w) => w.walletId == visibleRecent[i].walletId)
+                            .firstOrNull,
+                        onTap: () => _navigateTo(
+                          context,
+                          TransactionDetailScreen(
+                            transaction: visibleRecent[i],
+                          ),
+                        ),
+                        category: categories
+                            .where((category) =>
+                                category.categoryId ==
+                                visibleRecent[i].categoryId)
+                            .firstOrNull,
+                      ),
+                      if (i < visibleRecent.length - 1)
+                        Divider(
+                          height: 1,
+                          indent: 66,
+                          endIndent: 16,
+                          color: context.appBorder,
+                        ),
+                    ],
+                  ],
                 ),
+              ),
+            ),
             if (recentTransactions.length > 4)
               Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: 6),
                 child: Center(
                   child: TextButton.icon(
                     onPressed: () => _navigateTo(
                       context,
                       const TransactionListScreen(),
                     ),
-                    icon: const Icon(Icons.arrow_downward_rounded, size: 16),
+                    icon: const Icon(Icons.arrow_downward_rounded, size: 15),
                     label: Text(
                       context.tr(
                         'home_view_all_count',
@@ -431,7 +540,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                       ),
                     ),
                     style: TextButton.styleFrom(
-                      foregroundColor: AppColors.primary,
+                      foregroundColor: context.appAccent,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
                         vertical: 8,
@@ -441,8 +550,14 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                 ),
               ),
           ],
-          const SizedBox(height: 24),
-          _buildAiCallout(),
+          const SizedBox(height: 18),
+          _buildAiCallout(
+            income: income,
+            expense: expense,
+            net: net,
+            topCategoryName: topExpCategory,
+            topCategoryPct: topExpPct,
+          ),
         ],
       ),
     );
@@ -505,17 +620,22 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                       notifications.where((n) => n.isUnread).length +
                           unreadSupportCount;
 
+                  final isDark = context.isDarkMode;
                   return Container(
                     width: 44,
                     height: 44,
                     decoration: BoxDecoration(
-                      color: context.appCard,
+                      color: isDark
+                          ? const Color(0xFF13203A).withValues(alpha: 0.85)
+                          : context.appCard,
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: unreadCount > 0
-                            ? AppColors.primary.withValues(alpha: 0.35)
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.14)
                             : context.appBorder,
+                        width: 1,
                       ),
+                      boxShadow: isDark ? AppColors.cardShadow(context) : null,
                     ),
                     child: Stack(
                       alignment: Alignment.center,
@@ -523,12 +643,10 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                       children: [
                         Icon(
                           unreadCount > 0
-                              ? Icons.notifications_active_rounded
+                              ? Icons.notifications_outlined
                               : Icons.notifications_none_rounded,
-                          color: unreadCount > 0
-                              ? AppColors.primary
-                              : context.appTextPrimary,
-                          size: 22,
+                          color: context.appTextPrimary,
+                          size: 21,
                         ),
                         if (unreadCount > 0)
                           Positioned(
@@ -540,20 +658,23 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.expense,
+                                color: isDark
+                                    ? AppColors.coralGlow
+                                    : AppColors.expense,
                                 borderRadius: BorderRadius.circular(999),
                                 border: Border.all(
                                   color: context.appBackground,
                                   width: 1.5,
                                 ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color:
-                                        AppColors.expense.withValues(alpha: 0.35),
-                                    blurRadius: 4,
-                                    offset: const Offset(0, 1),
-                                  ),
-                                ],
+                                boxShadow: isDark
+                                    ? [
+                                        BoxShadow(
+                                          color: AppColors.coralGlow
+                                              .withValues(alpha: 0.55),
+                                          blurRadius: 8,
+                                        ),
+                                      ]
+                                    : null,
                               ),
                               constraints: const BoxConstraints(
                                 minWidth: 18,
@@ -565,7 +686,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 10,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   height: 1.0,
                                 ),
                               ),
@@ -585,29 +706,70 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
 
   Widget _buildAvatar(AppUser? user) {
     final path = user?.avatar;
-    if (path != null && path.isNotEmpty) {
-      return CircleAvatar(
-        radius: 23,
-        backgroundColor: context.appInputFill,
-        backgroundImage: FileImage(File(path)),
-        onBackgroundImageError: (_, __) {},
-      );
+    final hasAvatar = path != null && path.isNotEmpty;
+    final isDark = context.isDarkMode;
+    final trimmed = user?.name.trim() ?? '';
+    String initial = 'F';
+    if (trimmed.isNotEmpty) {
+      final parts = trimmed.split(RegExp(r'\s+'));
+      initial = parts.length >= 2
+          ? '${parts.first.substring(0, 1)}${parts.last.substring(0, 1)}'
+              .toUpperCase()
+          : trimmed.substring(0, 1).toUpperCase();
     }
 
-    final initial = user?.name.trim().isNotEmpty == true
-        ? user!.name.trim().substring(0, 1).toUpperCase()
-        : 'F';
-    return CircleAvatar(
-      radius: 23,
-      backgroundColor: AppColors.primary,
-      child: Text(
-        initial,
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w700,
-          fontSize: 16,
+    final avatar = hasAvatar
+        ? CircleAvatar(
+            radius: 21,
+            backgroundColor: context.appInputFill,
+            backgroundImage: FileImage(File(path)),
+            onBackgroundImageError: (_, __) {},
+          )
+        : Container(
+            width: 42,
+            height: 42,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isDark ? null : AppColors.primary,
+              gradient: isDark
+                  ? const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF0E4A5C), Color(0xFF281D59)],
+                    )
+                  : null,
+            ),
+            child: Text(
+              initial,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                fontSize: 14.5,
+                letterSpacing: 0.4,
+              ),
+            ),
+          );
+
+    if (!isDark) return avatar;
+
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.neonCyan, AppColors.violetGlow],
         ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.neonCyan.withValues(alpha: 0.28),
+            blurRadius: 12,
+          ),
+        ],
       ),
+      child: avatar,
     );
   }
 
@@ -619,253 +781,326 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
   }) {
     final expenseRatio = income > 0 ? (expense / income).clamp(0.0, 1.0) : 0.0;
     final expensePercent = income > 0 ? (expense / income * 100).toInt() : 0;
+    final isDark = context.isDarkMode;
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF1F6F8B), Color(0xFF134A5D)],
+          colors: [
+            AppColors.heroStart,
+            AppColors.heroMid,
+            AppColors.heroEnd,
+          ],
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.25),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(AppColors.radiusHero),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.14),
+          width: 1,
+        ),
+        boxShadow: isDark ? AppColors.heroShadow(isDark: true) : null,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.account_balance_wallet_rounded,
-                        size: 16,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        context.tr('home_total_balance'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white.withValues(alpha: 0.9),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 130),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      context.tr('home_wallets_count',
-                          params: {'count': '$activeWalletsCount'}),
-                      maxLines: 1,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppColors.radiusHero),
+        child: Stack(
+          children: [
+            if (isDark) ...[
+              Positioned(
+                top: -55,
+                right: 10,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 180,
+                    height: 180,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          AppColors.neonCyan.withValues(alpha: 0.22),
+                          AppColors.neonCyan.withValues(alpha: 0.0),
+                        ],
                       ),
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              _TactileTap(
-                onTap: () =>
-                    setState(() => _isBalanceVisible = !_isBalanceVisible),
-                child: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    _isBalanceVisible
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                    color: Colors.white,
-                    size: 16,
+              Positioned(
+                bottom: -65,
+                right: -30,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 210,
+                    height: 210,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          AppColors.violetGlow.withValues(alpha: 0.24),
+                          AppColors.violetGlow.withValues(alpha: 0.0),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            context.tr('home_available_balance'),
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.8),
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 5),
-          AnimatedCrossFade(
-            duration: const Duration(milliseconds: 200),
-            crossFadeState: _isBalanceVisible
-                ? CrossFadeState.showFirst
-                : CrossFadeState.showSecond,
-            firstChild: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    balance.abs() >= 1e9
-                        ? AppFormatters.compactCurrency(
-                            balance,
-                            unit: context.tr('common_vnd_label'),
-                          )
-                        : AppFormatters.currency(balance),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 30,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.6,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.account_balance_wallet_outlined,
+                              size: 16,
+                              color: isDark
+                                  ? AppColors.neonCyan
+                                  : Colors.white.withValues(alpha: 0.85),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                context.tr('home_total_balance'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white.withValues(alpha: 0.92),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 130),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.11),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              width: 1,
+                            ),
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              context.tr(
+                                'home_wallets_count',
+                                params: {'count': '$activeWalletsCount'},
+                              ),
+                              maxLines: 1,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _TactileTap(
+                        onTap: () => setState(
+                          () => _isBalanceVisible = !_isBalanceVisible,
+                        ),
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.11),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              width: 1,
+                            ),
+                          ),
+                          child: Icon(
+                            _isBalanceVisible
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            color: Colors.white,
+                            size: 16,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                if (balance.abs() >= 1e9) ...[
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 16),
                   Text(
-                    context.tr(
-                      'home_wallet_detail_bal',
-                      params: {'amount': AppFormatters.currency(balance)},
-                    ),
+                    context.tr('home_available_balance'),
                     style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.75),
+                      color: Colors.white.withValues(alpha: 0.78),
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
-                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ],
-              ],
-            ),
-            secondChild: const Text(
-              '•••••••• ₫',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 30,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.6,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          if (income > 0) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: SizedBox(
-                height: 5,
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: (expenseRatio * 100).toInt(),
-                      child: Container(color: const Color(0xFFFF8B80)),
+                  const SizedBox(height: 5),
+                  AnimatedCrossFade(
+                    duration: const Duration(milliseconds: 200),
+                    crossFadeState: _isBalanceVisible
+                        ? CrossFadeState.showFirst
+                        : CrossFadeState.showSecond,
+                    firstChild: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            balance.abs() >= 1e9
+                                ? AppFormatters.compactCurrency(
+                                    balance,
+                                    unit: context.tr('common_vnd_label'),
+                                  )
+                                : AppFormatters.compactCurrency(balance,
+                                    unit: '₫'),
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.7,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                              shadows: isDark
+                                  ? [
+                                      Shadow(
+                                        color: AppColors.neonCyan
+                                            .withValues(alpha: 0.35),
+                                        blurRadius: 14,
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                          ),
+                        ),
+                        if (balance.abs() >= 1e9) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            context.tr(
+                              'home_wallet_detail_bal',
+                              params: {'amount': AppFormatters.currency(balance)},
+                            ),
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.78),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ],
                     ),
-                    Expanded(
-                      flex: ((1.0 - expenseRatio) * 100).toInt().clamp(0, 100),
-                      child: Container(
-                        color: Colors.white.withValues(alpha: 0.3),
+                    secondChild: const Text(
+                      '•••••••• ₫',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 32,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.7,
+                        fontFeatures: [FontFeature.tabularFigures()],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (income > 0) ...[
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: SizedBox(
+                        height: 4.5,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: (expenseRatio * 100).toInt().clamp(1, 100),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: expensePercent > 100
+                                      ? AppColors.heroCoral
+                                      : null,
+                                  gradient: expensePercent > 100
+                                      ? null
+                                      : const LinearGradient(
+                                          colors: [
+                                            AppColors.emeraldGlow,
+                                            AppColors.neonCyan,
+                                          ],
+                                        ),
+                                ),
+                              ),
+                            ),
+                            if (expenseRatio < 1.0)
+                              Expanded(
+                                flex: ((1.0 - expenseRatio) * 100)
+                                    .toInt()
+                                    .clamp(0, 100),
+                                child: Container(
+                                  color: Colors.white.withValues(alpha: 0.14),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      expensePercent > 100
+                          ? context.tr('home_spent_exceeded')
+                          : context.tr(
+                              'home_spent_percentage',
+                              params: {'percent': '$expensePercent'},
+                            ),
+                      style: TextStyle(
+                        color: expensePercent > 100
+                            ? AppColors.heroCoral
+                            : Colors.white.withValues(alpha: 0.80),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ] else
+                    const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildHeroMetric(
+                          label: context.tr('home_monthly_income'),
+                          amount: income,
+                          indicatorColor: AppColors.emeraldBright,
+                          icon: Icons.arrow_upward_rounded,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _buildHeroMetric(
+                          label: context.tr('home_monthly_expense'),
+                          amount: expense,
+                          indicatorColor: AppColors.heroCoral,
+                          icon: Icons.arrow_downward_rounded,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              expensePercent > 100
-                  ? context.tr('home_spent_exceeded')
-                  : context.tr('home_spent_percentage',
-                      params: {'percent': '$expensePercent'}),
-              style: TextStyle(
-                color: expensePercent > 100
-                    ? const Color(0xFFFF8B80)
-                    : Colors.white.withValues(alpha: 0.8),
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ] else ...[
-            Container(
-              height: 1,
-              color: Colors.white.withValues(alpha: 0.15),
             ),
           ],
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _buildHeroMetric(
-                    label: context.tr('home_monthly_income'),
-                    amount: income,
-                    color: const Color(0xFF56D69B),
-                    icon: Icons.arrow_upward_rounded,
-                  ),
-                ),
-                Container(
-                  width: 1,
-                  height: 32,
-                  color: Colors.white.withValues(alpha: 0.2),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: _buildHeroMetric(
-                    label: context.tr('home_monthly_expense'),
-                    amount: expense,
-                    color: const Color(0xFFFF8B80),
-                    icon: Icons.arrow_downward_rounded,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -873,100 +1108,99 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
   Widget _buildHeroMetric({
     required String label,
     required double amount,
-    required Color color,
+    required Color indicatorColor,
     required IconData icon,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: 18,
-              height: 18,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.25),
-                shape: BoxShape.circle,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF070D1B).withValues(alpha: 0.42),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.10),
+          width: 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 16,
+                height: 16,
+                decoration: BoxDecoration(
+                  color: indicatorColor.withValues(alpha: 0.18),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: indicatorColor, size: 11),
               ),
-              child: Icon(icon, color: color, size: 11),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.85),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.78),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 5),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            _isBalanceVisible
-                ? AppFormatters.compactCurrency(amount, unit: '₫')
-                : '••••••',
-            style: TextStyle(
-              color: color,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              fontFeatures: const [FontFeature.tabularFigures()],
+            ],
+          ),
+          const SizedBox(height: 5),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              _isBalanceVisible
+                  ? AppFormatters.compactCurrency(amount, unit: '₫')
+                  : '••••••',
+              style: TextStyle(
+                color: indicatorColor,
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _buildQuickActions() {
+    final isDark = context.isDarkMode;
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _quickActionItem(
           label: context.tr('home_action_income'),
           icon: Icons.add_circle_outline_rounded,
-          color: AppColors.income,
-          bgColor: AppColors.income.withValues(
-            alpha: context.isDarkMode ? 0.16 : 0.08,
-          ),
+          accentColor: isDark ? AppColors.emeraldGlow : AppColors.income,
           onTap: () => _openTransaction(initialType: 'income'),
         ),
         const SizedBox(width: 10),
         _quickActionItem(
           label: context.tr('home_action_transfer'),
           icon: Icons.swap_horiz_rounded,
-          color: AppColors.primary,
-          bgColor: AppColors.primary.withValues(
-            alpha: context.isDarkMode ? 0.16 : 0.08,
-          ),
+          accentColor: isDark ? AppColors.neonCyan : AppColors.primary,
           onTap: () => _openTransaction(isTransfer: true),
         ),
         const SizedBox(width: 10),
         _quickActionItem(
           label: context.tr('home_action_scan'),
-          icon: Icons.document_scanner_outlined,
-          color: AppColors.warning,
-          bgColor: AppColors.warning.withValues(
-            alpha: context.isDarkMode ? 0.16 : 0.08,
-          ),
-          badge: 'OCR',
+          icon: Icons.document_scanner_rounded,
+          accentColor: isDark ? AppColors.goldGlow : AppColors.warning,
           onTap: () => _openTransaction(autoTriggerOcr: true),
         ),
         const SizedBox(width: 10),
         _quickActionItem(
           label: context.tr('home_action_ai_report'),
           icon: Icons.auto_awesome_rounded,
-          color: AppColors.primary,
-          bgColor: AppColors.primary.withValues(
-            alpha: context.isDarkMode ? 0.16 : 0.08,
-          ),
-          badge: 'AI',
+          accentColor: isDark ? AppColors.violetGlow : AppColors.aiAccent,
           onTap: () => _navigateTo(context, const AiReportScreen()),
         ),
       ],
@@ -976,71 +1210,74 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
   Widget _quickActionItem({
     required String label,
     required IconData icon,
-    required Color color,
-    required Color bgColor,
+    required Color accentColor,
     required VoidCallback onTap,
-    String? badge,
   }) {
+    final isDark = context.isDarkMode;
     return Expanded(
       child: _TactileTap(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
           decoration: BoxDecoration(
-            color: context.appCard,
-            borderRadius: BorderRadius.circular(AppColors.radiusCard),
-            border: Border.all(color: context.appBorder),
+            color: isDark ? null : context.appCard,
+            gradient: isDark
+                ? LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      const Color(0xFF15223D).withValues(alpha: 0.86),
+                      const Color(0xFF0C1426).withValues(alpha: 0.92),
+                    ],
+                  )
+                : null,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.11)
+                  : context.appBorder,
+              width: 1,
+            ),
+            boxShadow: isDark ? AppColors.cardShadow(context) : null,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: bgColor,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(icon, color: color, size: 22),
-                  ),
-                  if (badge != null)
-                    Positioned(
-                      top: -4,
-                      right: -6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: color,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          badge,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 8,
-                            fontWeight: FontWeight.w700,
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: isDark ? 0.16 : 0.10),
+                  borderRadius: BorderRadius.circular(13),
+                  border: isDark
+                      ? Border.all(
+                          color: accentColor.withValues(alpha: 0.36),
+                          width: 1,
+                        )
+                      : null,
+                  boxShadow: isDark
+                      ? [
+                          BoxShadow(
+                            color: accentColor.withValues(alpha: 0.25),
+                            blurRadius: 12,
                           ),
-                        ),
-                      ),
-                    ),
-                ],
+                        ]
+                      : null,
+                ),
+                child: Icon(icon, color: accentColor, size: 21),
               ),
               const SizedBox(height: 8),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: context.appTextPrimary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: context.appTextPrimary,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -1050,7 +1287,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     );
   }
 
-  /// Thẻ tổng quan dòng tiền - Tự động co dãn chống tràn số tiền lớn
+  /// Thẻ tóm tắt dòng tiền tháng (Luxury Glass Card với icon xu hướng phát sáng)
   Widget _buildMonthlyOverview({
     required double net,
     required double income,
@@ -1058,29 +1295,45 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     required int transactionCount,
   }) {
     final isPositive = net >= 0;
-    final accent = isPositive ? AppColors.income : AppColors.expense;
+    final isDark = context.isDarkMode;
+    final amountAccent = isPositive ? context.appIncome : context.appExpense;
+    final iconAccent =
+        isPositive ? context.appAccent : context.appExpense;
     final savingsRate =
         income > 0 ? ((net / income) * 100).clamp(0, 100).toInt() : 0;
 
     return AppCard(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      borderRadius: AppColors.radiusCard,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       child: Row(
         children: [
           Container(
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: accent.withValues(
-                alpha: context.isDarkMode ? 0.20 : 0.10,
-              ),
-              borderRadius: BorderRadius.circular(AppColors.radiusControl),
+              color: iconAccent.withValues(alpha: isDark ? 0.16 : 0.10),
+              borderRadius: BorderRadius.circular(12),
+              border: isDark
+                  ? Border.all(
+                      color: iconAccent.withValues(alpha: 0.35),
+                      width: 1,
+                    )
+                  : null,
+              boxShadow: isDark
+                  ? [
+                      BoxShadow(
+                        color: iconAccent.withValues(alpha: 0.22),
+                        blurRadius: 10,
+                      ),
+                    ]
+                  : null,
             ),
             child: Icon(
               isPositive
                   ? Icons.trending_up_rounded
                   : Icons.trending_down_rounded,
-              color: accent,
-              size: 22,
+              color: iconAccent,
+              size: 21,
             ),
           ),
           const SizedBox(width: 12),
@@ -1095,7 +1348,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                       : context.tr('home_cashflow_deficit'),
                   style: TextStyle(
                     color: context.appTextPrimary,
-                    fontSize: 14,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w700,
                   ),
                   maxLines: 1,
@@ -1132,7 +1385,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                         ? '${isPositive ? '+' : ''}${AppFormatters.compactCurrency(net, unit: context.tr('common_vnd_label'))}'
                         : '••••••',
                     style: TextStyle(
-                      color: accent,
+                      color: amountAccent,
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -1141,45 +1394,57 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                 ),
               ),
               if (isPositive && income > 0) ...[
-                const SizedBox(height: 3),
+                const SizedBox(height: 4),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
+                    horizontal: 8,
+                    vertical: 2.5,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.income.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(4),
+                    color: amountAccent.withValues(alpha: isDark ? 0.14 : 0.10),
+                    borderRadius: BorderRadius.circular(999),
+                    border: isDark
+                        ? Border.all(
+                            color: amountAccent.withValues(alpha: 0.35),
+                            width: 1,
+                          )
+                        : null,
                   ),
                   child: Text(
                     context.tr(
-                      'home_savings_rate_plus',
+                      'home_savings_rate_label',
                       params: {'rate': '$savingsRate'},
                     ),
-                    style: const TextStyle(
-                      color: AppColors.income,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
+                    style: TextStyle(
+                      color: amountAccent,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
               ] else if (!isPositive) ...[
-                const SizedBox(height: 3),
+                const SizedBox(height: 4),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
+                    horizontal: 8,
+                    vertical: 2.5,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.expense.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(4),
+                    color: amountAccent.withValues(alpha: isDark ? 0.14 : 0.10),
+                    borderRadius: BorderRadius.circular(999),
+                    border: isDark
+                        ? Border.all(
+                            color: amountAccent.withValues(alpha: 0.35),
+                            width: 1,
+                          )
+                        : null,
                   ),
                   child: Text(
                     context.tr('home_overspending_warning'),
-                    style: const TextStyle(
-                      color: AppColors.expense,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
+                    style: TextStyle(
+                      color: amountAccent,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -1206,7 +1471,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
         .fold<double>(0, (sum, tx) => sum + tx.amount);
 
     return AppCard(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1243,9 +1508,12 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
           const SizedBox(height: 14),
           Row(
             children: [
-              _legendItem(context.tr('common_income'), AppColors.income),
+              _legendItem(
+                context.tr('common_income'),
+                context.isDarkMode ? AppColors.neonCyan : AppColors.income,
+              ),
               const SizedBox(width: 14),
-              _legendItem(context.tr('common_expense'), AppColors.expense),
+              _legendItem(context.tr('common_expense'), context.appExpense),
             ],
           ),
           const SizedBox(height: 12),
@@ -1256,29 +1524,27 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
             selectedIndex: _selectedMonthIndex,
             onMonthTap: (index) => setState(() => _selectedMonthIndex = index),
           ),
-          const SizedBox(height: 12),
-          // Thanh tóm tắt tháng được chọn thiết kế cấu trúc 2 tầng chuẩn mực, chống tràn 100%
+          const SizedBox(height: 14),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.all(13),
             decoration: BoxDecoration(
-              color: context.appInputFill,
-              borderRadius: BorderRadius.circular(10),
+              color: context.isDarkMode
+                  ? const Color(0xFF0A1120).withValues(alpha: 0.72)
+                  : context.appInputFill,
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: context.appBorder.withValues(alpha: 0.5),
+                color: context.isDarkMode
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : context.appBorder.withValues(alpha: 0.5),
+                width: 1,
               ),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Hàng 1: Tháng được chọn và nhãn Hiện tại (bỏ số tiền trùng lặp vì đã có ô Tổng thu & Tổng chi bên dưới)
                 Row(
                   children: [
-                    Icon(
-                      Icons.calendar_today_rounded,
-                      size: 14,
-                      color: context.appTextSecondary,
-                    ),
-                    const SizedBox(width: 6),
                     Flexible(
                       child: Text(
                         context.tr(
@@ -1292,32 +1558,40 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: context.appTextPrimary,
-                          fontSize: 13,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
                     if (selectedDate.year == DateTime.now().year &&
                         selectedDate.month == DateTime.now().month) ...[
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 8),
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 100),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
+                            horizontal: 8,
+                            vertical: 2.5,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(4),
+                            color: context.appAccent
+                                .withValues(alpha: context.isDarkMode ? 0.14 : 0.10),
+                            borderRadius: BorderRadius.circular(999),
+                            border: context.isDarkMode
+                                ? Border.all(
+                                    color: AppColors.neonCyan
+                                        .withValues(alpha: 0.38),
+                                    width: 1,
+                                  )
+                                : null,
                           ),
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
                               context.tr('home_current_badge'),
                               maxLines: 1,
-                              style: const TextStyle(
-                                color: AppColors.primary,
+                              style: TextStyle(
+                                color: context.appAccent,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -1329,128 +1603,23 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                   ],
                 ),
                 const SizedBox(height: 10),
-                // Hàng 2: Hai ô thống kê Tổng thu và Tổng chi với FittedBox chống tràn số tiền lớn
                 Row(
                   children: [
                     Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: context.appCard,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: context.appBorder.withValues(alpha: 0.5),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(
-                                    color: AppColors.income,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 5),
-                                Expanded(
-                                  child: Text(
-                                    context.tr('home_total_income_short'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: context.appTextSecondary,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                '+${AppFormatters.compactCurrency(selectedIncome, unit: '₫')}',
-                                style: const TextStyle(
-                                  color: AppColors.income,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  fontFeatures: [FontFeature.tabularFigures()],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                      child: _buildTrendSummaryTile(
+                        label: context.tr('home_total_income_short'),
+                        amountText:
+                            '+${AppFormatters.compactCurrency(selectedIncome, unit: '₫')}',
+                        color: context.appIncome,
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: context.appCard,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: context.appBorder.withValues(alpha: 0.5),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(
-                                    color: AppColors.expense,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 5),
-                                Expanded(
-                                  child: Text(
-                                    context.tr('home_total_expense_short'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: context.appTextSecondary,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                '-${AppFormatters.compactCurrency(selectedExpense, unit: '₫')}',
-                                style: const TextStyle(
-                                  color: AppColors.expense,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  fontFeatures: [FontFeature.tabularFigures()],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                      child: _buildTrendSummaryTile(
+                        label: context.tr('home_total_expense_short'),
+                        amountText:
+                            '-${AppFormatters.compactCurrency(selectedExpense, unit: '₫')}',
+                        color: context.appExpense,
                       ),
                     ),
                   ],
@@ -1463,26 +1632,103 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     );
   }
 
+  Widget _buildTrendSummaryTile({
+    required String label,
+    required String amountText,
+    required Color color,
+  }) {
+    final isDark = context.isDarkMode;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+      decoration: BoxDecoration(
+        color: isDark
+            ? color.withValues(alpha: 0.08)
+            : context.appCard,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(
+          color: isDark
+              ? color.withValues(alpha: 0.22)
+              : context.appBorder,
+          width: 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: color,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: context.appTextSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              amountText,
+              style: TextStyle(
+                color: color,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildYearMenu() {
     final currentYear = DateTime.now().year;
+    final isDark = context.isDarkMode;
     return Container(
-      height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      height: 34,
+      padding: const EdgeInsets.symmetric(horizontal: 11),
       decoration: BoxDecoration(
-        color: context.appInputFill,
-        borderRadius: BorderRadius.circular(10),
+        color: isDark ? AppColors.darkInputFill : context.appBackground,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : context.appBorder,
+          width: 1,
+        ),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<int>(
           value: _selectedYear,
           isDense: true,
+          dropdownColor: context.appCard,
           icon: Icon(
             Icons.keyboard_arrow_down_rounded,
+            size: 18,
             color: context.appTextSecondary,
           ),
           style: TextStyle(
             color: context.appTextPrimary,
-            fontSize: 13,
+            fontSize: 12.5,
             fontWeight: FontWeight.w600,
           ),
           items: [
@@ -1513,27 +1759,30 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
   }
 
   Widget _buildHalfSelector() {
-    final now = DateTime.now();
-    final isCurrentYear = _selectedYear == now.year;
-    final currentHalf = now.month <= 6 ? 1 : 2;
-
+    final isDark = context.isDarkMode;
     return Container(
-      height: 40,
+      height: 38,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: context.appInputFill,
-        borderRadius: BorderRadius.circular(10),
+        color: isDark
+            ? const Color(0xFF0A1120).withValues(alpha: 0.85)
+            : context.appInputFill,
+        borderRadius: BorderRadius.circular(AppColors.radiusControl),
+        border: isDark
+            ? Border.all(
+                color: Colors.white.withValues(alpha: 0.08),
+                width: 1,
+              )
+            : null,
       ),
       child: Row(
         children: [
           _halfOption(
             label: context.tr('home_half_first'),
-            isRealtimeCurrent: isCurrentYear && currentHalf == 1,
             value: 1,
           ),
           _halfOption(
             label: context.tr('home_half_second'),
-            isRealtimeCurrent: isCurrentYear && currentHalf == 2,
             value: 2,
           ),
         ],
@@ -1543,13 +1792,13 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
 
   Widget _halfOption({
     required String label,
-    required bool isRealtimeCurrent,
     required int value,
   }) {
     final isSelected = _selectedHalf == value;
+    final isDark = context.isDarkMode;
     return Expanded(
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(9),
         onTap: () {
           if (isSelected) return;
           setState(() {
@@ -1559,53 +1808,51 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
           });
         },
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
+          duration: const Duration(milliseconds: 160),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isSelected ? context.appCard : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
+            color: isSelected
+                ? (isDark ? const Color(0xFF1A2947) : context.appCard)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            border: isSelected && isDark
+                ? Border.all(
+                    color: AppColors.neonCyan.withValues(alpha: 0.28),
+                    width: 1,
+                  )
                 : null,
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
                     label,
                     style: TextStyle(
                       color: isSelected
                           ? context.appTextPrimary
                           : context.appTextSecondary,
                       fontSize: 12,
-                      fontWeight:
-                          isSelected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
-                ),
+                  if (isSelected && isDark) ...[
+                    const SizedBox(width: 5),
+                    Container(
+                      width: 5,
+                      height: 5,
+                      decoration: const BoxDecoration(
+                        color: AppColors.neonCyan,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              if (isRealtimeCurrent) ...[
-                const SizedBox(width: 4),
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: const BoxDecoration(
-                    color: AppColors.primary,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
       ),
@@ -1619,7 +1866,10 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
         Container(
           width: 8,
           height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+          ),
         ),
         const SizedBox(width: 6),
         Text(
@@ -1641,6 +1891,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
         transactions.where((tx) => tx.type == _selectedCategoryType);
 
     final totals = <String, double>{};
+    final catColorMap = <String, Color>{};
     for (final transaction in filteredTransactions) {
       final category = categories
           .where((item) => item.categoryId == transaction.categoryId)
@@ -1650,6 +1901,9 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
               context, category.name)
           : context.tr('common_other');
       totals[name] = (totals[name] ?? 0) + transaction.amount;
+      if (category != null) {
+        catColorMap[name] = Color(category.color);
+      }
     }
 
     final totalAmount =
@@ -1657,74 +1911,97 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
     final sortedCategories = totals.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
-    // Bảng màu chuyên biệt cho Chi tiêu và Thu nhập
-    final categoryColors = isExpense
-        ? const [
-            AppColors.expense,
-            AppColors.warning,
-            Color(0xFFE11D48),
-            Color(0xFFF97316),
-            Color(0xFF8B5CF6),
-            Color(0xFFEC4899),
-            Color(0xFF64748B),
-          ]
-        : const [
-            AppColors.income,
-            Color(0xFF10B981),
-            Color(0xFF059669),
-            AppColors.primary,
-            Color(0xFF0D9488),
-            Color(0xFF0284C7),
-            Color(0xFF6366F1),
-          ];
+    final isDark = context.isDarkMode;
+    final themeColor = isExpense ? context.appExpense : context.appIncome;
 
-    final themeColor = isExpense ? AppColors.expense : AppColors.income;
+    // Bảng màu hài hòa dự phòng cho Dark / Light Mode
+    final categoryColors = isDark
+        ? (isExpense
+            ? const [
+                AppColors.neonCyan,
+                AppColors.violetGlow,
+                AppColors.goldGlow,
+                AppColors.emeraldGlow,
+                AppColors.coralGlow,
+                Color(0xFFEC4899),
+                Color(0xFF60A5FA),
+              ]
+            : const [
+                AppColors.emeraldGlow,
+                AppColors.neonCyan,
+                AppColors.violetGlow,
+                AppColors.goldGlow,
+                Color(0xFF60A5FA),
+              ])
+        : (isExpense
+            ? const [
+                AppColors.primary,
+                AppColors.warning,
+                AppColors.secondary,
+                Color(0xFF8E9491),
+                AppColors.aiAccent,
+                AppColors.expense,
+                Color(0xFF64748B),
+              ]
+            : const [
+                AppColors.income,
+                AppColors.primary,
+                AppColors.secondary,
+                Color(0xFF8E9491),
+                AppColors.aiAccent,
+              ]);
 
     return AppCard(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Tiêu đề trọn vẹn bề ngang không bị co ép hay xuống dòng
-          Text(
-            isExpense
-                ? context.tr('home_cat_expense_title')
-                : context.tr('home_cat_income_title'),
-            style: TextStyle(
-              color: context.appTextPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            context.tr(
-              'home_month_year',
-              params: {
-                'month': '${selectedDate.month}',
-                'year': '${selectedDate.year}',
-              },
-            ),
-            style: TextStyle(
-              color: context.appTextSecondary,
-              fontSize: 12,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isExpense
+                      ? context.tr('home_cat_expense_title')
+                      : context.tr('home_cat_income_title'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.appTextPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                context.tr(
+                  'home_month_year',
+                  params: {
+                    'month': '${selectedDate.month}',
+                    'year': '${selectedDate.year}',
+                  },
+                ),
+                style: TextStyle(
+                  color: context.appTextSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           // Nút chuyển đổi: Chi tiêu vs Thu nhập
           _buildCategoryTypeSelector(),
-          // Thanh tổng tiền thu/chi nằm riêng biệt phía dưới bộ chọn, thẩm mỹ và không gây tràn chữ
           if (totalAmount > 0) ...[
             const SizedBox(height: 10),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: themeColor.withValues(
-                  alpha: context.isDarkMode ? 0.16 : 0.08,
-                ),
-                borderRadius: BorderRadius.circular(8),
+                color: themeColor.withValues(alpha: isDark ? 0.12 : 0.08),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(
-                  color: themeColor.withValues(alpha: 0.20),
+                  color: themeColor.withValues(alpha: isDark ? 0.28 : 0.14),
+                  width: 1,
                 ),
               ),
               child: Row(
@@ -1761,7 +2038,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                         AppFormatters.compactCurrency(totalAmount, unit: '₫'),
                         style: TextStyle(
                           color: themeColor,
-                          fontSize: 15,
+                          fontSize: 14.5,
                           fontWeight: FontWeight.w700,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
@@ -1815,8 +2092,12 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
             CategoryPieChart(
               categoryTotals: totals,
               colors: categoryColors,
+              colorMap: catColorMap,
+              centerLabel: context.tr('chart_total_center'),
+              centerValue: AppFormatters.compactCurrency(totalAmount, unit: '₫'),
+              showCompactAmounts: false,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             Divider(height: 1, color: context.appBorder),
             const SizedBox(height: 12),
             Text(
@@ -1830,7 +2111,9 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
               ),
             ),
             const SizedBox(height: 8),
-            ...sortedCategories.take(3).map((entry) {
+            ...sortedCategories.take(3).toList().asMap().entries.map((item) {
+              final index = item.key;
+              final entry = item.value;
               final pct = totalAmount > 0 ? (entry.value / totalAmount) : 0.0;
               final matchedCat = categories
                   .where((c) =>
@@ -1838,25 +2121,44 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                           context, c.name) ==
                       entry.key)
                   .firstOrNull;
+              final catColor = matchedCat != null
+                  ? Color(matchedCat.color)
+                  : categoryColors[index % categoryColors.length];
 
               return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
+                padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Column(
                   children: [
                     Row(
                       children: [
-                        Icon(
-                          _getCategoryIcon(matchedCat?.icon),
-                          size: 16,
-                          color: context.appTextSecondary,
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: catColor.withValues(
+                              alpha: isDark ? 0.16 : 0.12,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                            border: isDark
+                                ? Border.all(
+                                    color: catColor.withValues(alpha: 0.30),
+                                    width: 1,
+                                  )
+                                : null,
+                          ),
+                          child: Icon(
+                            categoryIconData(matchedCat?.icon),
+                            size: 14,
+                            color: isDark ? catColor : context.appTextPrimary,
+                          ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Text(
                             entry.key,
                             style: TextStyle(
                               color: context.appTextPrimary,
-                              fontSize: 13,
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w600,
                             ),
                             maxLines: 1,
@@ -1868,10 +2170,11 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                           style: TextStyle(
                             color: context.appTextSecondary,
                             fontSize: 12,
-                            fontWeight: FontWeight.w500,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 10),
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 110),
                           child: FittedBox(
@@ -1882,8 +2185,8 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                                   unit: '₫'),
                               style: TextStyle(
                                 color: context.appTextPrimary,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
                                 fontFeatures: const [
                                   FontFeature.tabularFigures()
                                 ],
@@ -1893,16 +2196,14 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(2),
+                      borderRadius: BorderRadius.circular(999),
                       child: LinearProgressIndicator(
                         value: pct,
-                        minHeight: 4,
+                        minHeight: 3.5,
                         backgroundColor: context.appInputFill,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          themeColor,
-                        ),
+                        valueColor: AlwaysStoppedAnimation<Color>(catColor),
                       ),
                     ),
                   ],
@@ -1917,22 +2218,33 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
 
   /// Nút chọn loại danh mục: Chi tiêu vs Thu nhập
   Widget _buildCategoryTypeSelector() {
+    final isDark = context.isDarkMode;
     return Container(
-      height: 38,
+      height: 36,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: context.appInputFill,
-        borderRadius: BorderRadius.circular(10),
+        color: isDark
+            ? const Color(0xFF0A1120).withValues(alpha: 0.85)
+            : context.appInputFill,
+        borderRadius: BorderRadius.circular(AppColors.radiusControl),
+        border: isDark
+            ? Border.all(
+                color: Colors.white.withValues(alpha: 0.08),
+                width: 1,
+              )
+            : null,
       ),
       child: Row(
         children: [
           _categoryTypeOption(
             label: context.tr('common_expense'),
             value: 'expense',
+            dotColor: context.appExpense,
           ),
           _categoryTypeOption(
             label: context.tr('common_income'),
             value: 'income',
+            dotColor: context.appIncome,
           ),
         ],
       ),
@@ -1942,52 +2254,52 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
   Widget _categoryTypeOption({
     required String label,
     required String value,
+    required Color dotColor,
   }) {
     final isSelected = _selectedCategoryType == value;
-    final isExpense = value == 'expense';
-    final activeColor = isExpense ? AppColors.expense : AppColors.income;
+    final isDark = context.isDarkMode;
 
     return Expanded(
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(9),
         onTap: () {
           if (isSelected) return;
           setState(() => _selectedCategoryType = value);
         },
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
+          duration: const Duration(milliseconds: 160),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isSelected ? context.appCard : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
+            color: isSelected
+                ? (isDark ? const Color(0xFF1A2947) : context.appCard)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            border: isSelected && isDark
+                ? Border.all(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    width: 1,
+                  )
                 : null,
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? activeColor
-                      : context.appTextSecondary.withValues(alpha: 0.4),
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? dotColor
+                          : context.appTextSecondary.withValues(alpha: 0.5),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
                     label,
                     maxLines: 1,
                     style: TextStyle(
@@ -1995,52 +2307,127 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                           ? context.appTextPrimary
                           : context.appTextSecondary,
                       fontSize: 12,
-                      fontWeight:
-                          isSelected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                     ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildAiCallout() {
+  Widget _buildAiCallout({
+    required double income,
+    required double expense,
+    required double net,
+    required String? topCategoryName,
+    required int topCategoryPct,
+  }) {
+    final isDark = context.isDarkMode;
+    final currentMonth = DateTime.now().month;
+    final savingsRate =
+        income > 0 ? ((net / income) * 100).clamp(0, 100).round() : 0;
+
+    final String insightBody;
+    if (income > 0 && net >= 0 && topCategoryName != null && topCategoryPct > 0) {
+      insightBody = context.tr(
+        'home_finai_insight_surplus',
+        params: {
+          'rate': '$savingsRate',
+          'net': AppFormatters.compactCurrency(net, unit: '₫'),
+          'topCat': topCategoryName,
+          'pct': '$topCategoryPct',
+        },
+      );
+    } else if (income > 0 && net < 0 && topCategoryName != null && topCategoryPct > 0) {
+      insightBody = context.tr(
+        'home_finai_insight_deficit',
+        params: {
+          'net': AppFormatters.compactCurrency(net.abs(), unit: '₫'),
+          'topCat': topCategoryName,
+          'pct': '$topCategoryPct',
+        },
+      );
+    } else if (income > 0 && net >= 0) {
+      insightBody = context.tr(
+        'home_finai_insight_simple',
+        params: {
+          'rate': '$savingsRate',
+          'net': AppFormatters.compactCurrency(net, unit: '₫'),
+        },
+      );
+    } else {
+      insightBody = context.tr('home_finai_sub');
+    }
+
     return _TactileTap(
       onTap: () => _navigateTo(context, const AiInsightScreen()),
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 15),
         decoration: BoxDecoration(
-          color: AppColors.aiAccent.withValues(
-            alpha: context.isDarkMode ? 0.16 : 0.06,
-          ),
+          color: isDark ? null : AppColors.aiBackgroundLight,
+          gradient: isDark
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    AppColors.violetGlow.withValues(alpha: 0.22),
+                    const Color(0xFF141838).withValues(alpha: 0.92),
+                  ],
+                )
+              : null,
           borderRadius: BorderRadius.circular(AppColors.radiusCard),
           border: Border.all(
-            color: AppColors.aiAccent.withValues(alpha: 0.25),
+            color: isDark
+                ? AppColors.violetGlow.withValues(alpha: 0.45)
+                : AppColors.aiBorderLight,
+            width: 1,
           ),
+          boxShadow: isDark
+              ? AppColors.cardShadow(context, tint: AppColors.violetGlow)
+              : null,
         ),
         child: Row(
           children: [
             Container(
-              width: 44,
-              height: 44,
+              width: 42,
+              height: 42,
               decoration: BoxDecoration(
-                color: AppColors.aiAccent,
-                borderRadius: BorderRadius.circular(12),
+                color: isDark ? null : AppColors.aiAccent,
+                gradient: isDark
+                    ? const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          AppColors.aiGradientStart,
+                          AppColors.aiGradientEnd,
+                        ],
+                      )
+                    : null,
+                borderRadius: BorderRadius.circular(13),
+                boxShadow: isDark
+                    ? [
+                        BoxShadow(
+                          color: AppColors.violetGlow.withValues(alpha: 0.42),
+                          blurRadius: 14,
+                        ),
+                      ]
+                    : null,
               ),
               child: const Icon(
                 Icons.auto_awesome_rounded,
                 color: Colors.white,
-                size: 22,
+                size: 20,
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 13),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Row(
                     children: [
@@ -2051,46 +2438,56 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: context.appTextPrimary,
-                            fontSize: 14,
+                            fontSize: 14.5,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 96),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1,
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? AppColors.violetGlow.withValues(alpha: 0.30)
+                              : AppColors.aiAccent.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(999),
+                          border: isDark
+                              ? Border.all(
+                                  color: AppColors.violetGlow
+                                      .withValues(alpha: 0.45),
+                                  width: 1,
+                                )
+                              : null,
+                        ),
+                        child: Text(
+                          context.tr(
+                            'home_finai_period_tag',
+                            params: {'month': '$currentMonth'},
                           ),
-                          decoration: BoxDecoration(
-                            color: AppColors.aiAccent.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              context.tr('home_finai_badge'),
-                              maxLines: 1,
-                              style: const TextStyle(
-                                color: AppColors.aiAccent,
-                                fontSize: 9,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: isDark
+                                ? const Color(0xFFEDE9FE)
+                                : AppColors.aiAccent,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 5),
                   Text(
-                    context.tr('home_finai_sub'),
+                    insightBody,
                     style: TextStyle(
-                      color: context.appTextSecondary,
-                      fontSize: 12,
-                      height: 1.3,
+                      color: isDark
+                          ? const Color(0xFFCBD5E1)
+                          : context.appTextSecondary,
+                      fontSize: 12.5,
+                      height: 1.4,
                     ),
                   ),
                 ],
@@ -2098,9 +2495,9 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
             ),
             const SizedBox(width: 8),
             Icon(
-              Icons.arrow_forward_ios_rounded,
-              color: AppColors.aiAccent.withValues(alpha: 0.8),
-              size: 14,
+              Icons.chevron_right_rounded,
+              color: context.appAiText,
+              size: 20,
             ),
           ],
         ),
@@ -2133,8 +2530,8 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
               child: Text(
                 actionText,
-                style: const TextStyle(
-                  color: AppColors.primary,
+                style: TextStyle(
+                  color: context.appAccent,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -2160,33 +2557,6 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
         autoTriggerOcr: autoTriggerOcr ? true : null,
       ),
     );
-  }
-
-  IconData _getCategoryIcon(String? iconName) {
-    switch (iconName) {
-      case 'work':
-        return Icons.work_outline_rounded;
-      case 'card_giftcard':
-        return Icons.card_giftcard_rounded;
-      case 'storefront':
-        return Icons.storefront_rounded;
-      case 'restaurant':
-        return Icons.restaurant_rounded;
-      case 'shopping_bag':
-        return Icons.shopping_bag_outlined;
-      case 'local_gas_station':
-        return Icons.local_gas_station_rounded;
-      case 'school':
-        return Icons.school_outlined;
-      case 'movie':
-        return Icons.movie_outlined;
-      case 'flight':
-        return Icons.flight_takeoff_rounded;
-      case 'local_hospital':
-        return Icons.local_hospital_outlined;
-      default:
-        return Icons.receipt_long_rounded;
-    }
   }
 }
 

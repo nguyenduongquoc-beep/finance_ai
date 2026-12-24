@@ -3,6 +3,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:finance_ai_app/admin_web/screens/admin_login_screen.dart';
 import 'package:finance_ai_app/admin_web/screens/admin_web_shell_screen.dart';
 import 'package:finance_ai_app/admin_web/services/admin_web_service.dart';
 import 'package:finance_ai_app/models/admin_audit_log_model.dart';
@@ -524,6 +525,238 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(tester.getSize(sidebarFinder).width, 76.0);
+      },
+    );
+
+    testWidgets(
+      '4. Giao diện Blue & White mới trên 4 phân hệ Users, Categories, Announcements, Audit Logs: KPI strip, bộ lọc nâng cao, xem chi tiết log & không tràn trên màn hình thấp',
+      (tester) async {
+        setDesktopViewport(tester);
+
+        await fakeFirestore.collection('users').doc('user_google_02').set(
+              AppUser(
+                uid: 'user_google_02',
+                name: 'Phạm Google',
+                email: 'googleuser@gmail.com',
+                role: 'user',
+                status: 'active',
+                authProvider: 'google',
+                createdAt: DateTime(2026, 11, 10),
+              ).toMap(),
+            );
+        await fakeFirestore.collection('system_categories').doc('sys_income_1').set(
+              const SystemCategoryTemplate(
+                id: 'sys_income_1',
+                name: 'Lương Tháng',
+                type: 'income',
+                icon: 'work',
+                color: 0xFF10B981,
+                isEssential: false,
+                isActive: true,
+              ).toMap(),
+            );
+        await fakeFirestore.collection('system_announcements').doc('ann_active_1').set(
+              SystemAnnouncement(
+                id: 'ann_active_1',
+                title: 'Cập nhật Smart OCR',
+                content: 'Hệ thống đã cải thiện độ chính xác quét hóa đơn.',
+                isActive: true,
+                createdAt: DateTime(2026, 11, 12, 9, 0),
+              ).toMap(),
+            );
+        await fakeFirestore.collection('system_announcements').doc('ann_paused_1').set(
+              SystemAnnouncement(
+                id: 'ann_paused_1',
+                title: 'Bảo trì dự phòng',
+                content: 'Thông báo đã tạm ẩn.',
+                isActive: false,
+                createdAt: DateTime(2026, 11, 11, 8, 0),
+              ).toMap(),
+            );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AdminWebShellScreen(
+              adminService: adminService,
+              adminUidOverride: 'admin_01',
+              tokenClaimsOverride: const {'admin': true},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Tab Quản lý Người dùng: KPI + lọc nguồn đăng nhập + đặt lại + responsive 1024x445 & 760x445
+        await tester.tap(find.byKey(const ValueKey('admin_nav_tab_1')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('users_kpi_total')), findsOneWidget);
+        expect(find.byKey(const ValueKey('users_kpi_active')), findsOneWidget);
+        expect(find.byKey(const ValueKey('users_kpi_locked')), findsOneWidget);
+        expect(find.byKey(const ValueKey('users_kpi_admins')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('admin_users_provider_google')));
+        await tester.pumpAndSettle();
+        expect(find.text('Phạm Google'), findsOneWidget);
+        expect(find.text('Nguyễn Văn An'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('admin_users_reset_filters_btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('Nguyễn Văn An'), findsOneWidget);
+
+        tester.view.physicalSize = const Size(1024, 445);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        tester.view.physicalSize = const Size(760, 445);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        setDesktopViewport(tester);
+        await tester.pumpAndSettle();
+
+        // 2. Tab Danh mục Hệ thống: KPI + lọc Thiết yếu/Linh hoạt + tìm kiếm + live preview
+        await tester.tap(find.byKey(const ValueKey('admin_nav_tab_2')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('cat_kpi_total')), findsOneWidget);
+        expect(find.byKey(const ValueKey('cat_kpi_expense')), findsOneWidget);
+        expect(find.byKey(const ValueKey('cat_kpi_income')), findsOneWidget);
+        expect(find.byKey(const ValueKey('cat_kpi_active')), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const ValueKey('admin_cat_search_input')),
+          'Lương',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Lương Tháng'), findsOneWidget);
+        expect(find.text('Ăn uống'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('admin_cat_reset_filters_btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('Ăn uống'), findsOneWidget);
+
+        tester.view.physicalSize = const Size(1024, 445);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        setDesktopViewport(tester);
+        await tester.pumpAndSettle();
+
+        // 3. Tab Thông báo Hệ thống: KPI + lọc trạng thái + tìm kiếm
+        await tester.tap(find.byKey(const ValueKey('admin_nav_tab_3')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('ann_kpi_total')), findsOneWidget);
+        expect(find.byKey(const ValueKey('ann_kpi_active')), findsOneWidget);
+        expect(find.byKey(const ValueKey('ann_kpi_paused')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('admin_ann_status_paused')));
+        await tester.pumpAndSettle();
+        expect(find.text('Bảo trì dự phòng'), findsOneWidget);
+        expect(find.text('Cập nhật Smart OCR'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('admin_ann_reset_filters_btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('Cập nhật Smart OCR'), findsOneWidget);
+
+        tester.view.physicalSize = const Size(1024, 445);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        setDesktopViewport(tester);
+        await tester.pumpAndSettle();
+
+        // 4. Tab Nhật ký Quản trị: KPI + lọc kết quả + mở dialog Read-Only xem chi tiết log
+        await tester.tap(find.byKey(const ValueKey('admin_nav_tab_4')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('audit_kpi_total')), findsOneWidget);
+        expect(find.byKey(const ValueKey('audit_kpi_success')), findsOneWidget);
+        expect(find.byKey(const ValueKey('audit_kpi_failed')), findsOneWidget);
+        expect(find.byKey(const ValueKey('audit_kpi_today')), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('inspect_log_legacy_ai_log_1')));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Bản ghi bất biến (Không thể chỉnh sửa/xóa)'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Đóng'));
+        await tester.pumpAndSettle();
+
+        tester.view.physicalSize = const Size(1024, 445);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '5. AdminLoginScreen phong cách Blue & White: Split-Panel trên Desktop, Card gọn trên màn hình thấp/hẹp, validation rõ ràng & đăng nhập Admin thành công',
+      (tester) async {
+        setDesktopViewport(tester);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AdminLoginScreen(
+              adminService: adminService,
+              customSignInUidProvider: (_, __) async => 'admin_01',
+              tokenClaimsOverride: const {'admin': true},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Desktop 1440x1080 -> hiển thị Split-Panel với cột thương hiệu & bảo mật bên trái
+        expect(
+          find.byKey(const ValueKey('admin_login_split_card')),
+          findsOneWidget,
+        );
+        expect(find.text('Kiểm soát quyền 3 lớp'), findsOneWidget);
+        expect(find.text('Nguyên tắc Zero-Knowledge'), findsOneWidget);
+        expect(find.text('Nhật ký Quản trị Bất biến'), findsOneWidget);
+
+        // Laptop Windows scale 125% (1092x614) & biên hẹp nhất của Split-Panel (900x560) -> không tràn IntrinsicHeight
+        tester.view.physicalSize = const Size(1092, 614);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('admin_login_split_card')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        tester.view.physicalSize = const Size(900, 560);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.25;
+        addTearDown(() => tester.platformDispatcher.clearTextScaleFactorTestValue());
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('admin_login_split_card')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+
+        // Chuyển sang màn hình laptop thấp (1024x445) & hẹp (760x445) -> tự chuyển sang Card đơn, không tràn layout
+        tester.view.physicalSize = const Size(1024, 445);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('admin_login_compact_card')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        tester.view.physicalSize = const Size(760, 445);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        setDesktopViewport(tester);
+        await tester.pumpAndSettle();
+
+        // Submit form rỗng -> hiện lỗi inline validation
+        await tester.tap(find.byKey(const ValueKey('admin_login_submit_btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('Vui lòng nhập email hợp lệ'), findsOneWidget);
+        expect(find.text('Mật khẩu tối thiểu 6 ký tự'), findsOneWidget);
+
+        // Nhập đúng thông tin Admin & đăng nhập -> vào thẳng AdminWebShellScreen
+        await tester.enterText(
+          find.byKey(const ValueKey('admin_login_email')),
+          'admin@financeai.vn',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('admin_login_password')),
+          'Admin@123',
+        );
+        await tester.tap(find.byKey(const ValueKey('admin_login_submit_btn')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AdminWebShellScreen), findsOneWidget);
+        expect(find.byKey(const ValueKey('kpi_total_users')), findsOneWidget);
       },
     );
   });

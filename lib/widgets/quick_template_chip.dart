@@ -28,8 +28,9 @@ class QuickTemplateChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = context.isDarkMode;
     final isIncome = template.type == 'income';
-    final color = isIncome ? AppColors.income : AppColors.expense;
+    final color = isIncome ? context.appIncome : context.appExpense;
 
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -51,8 +52,11 @@ class QuickTemplateChip extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
             decoration: BoxDecoration(
-              color: color.withAlpha(18),
-              border: Border.all(color: color.withAlpha(65), width: 1),
+              color: isDark ? color.withAlpha(34) : color.withAlpha(18),
+              border: Border.all(
+                color: isDark ? color.withAlpha(115) : color.withAlpha(65),
+                width: 1,
+              ),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Column(
@@ -269,62 +273,79 @@ Future<bool> showDeleteQuickTemplateDialog(
 ) async {
   final result = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      title: Row(
-        children: [
-          const Icon(Icons.delete_outline_rounded,
-              color: AppColors.expense, size: 22),
-          const SizedBox(width: 8),
-          Expanded(
+    builder: (ctx) {
+      final isDark = ctx.isDarkMode;
+      final expenseColor = ctx.appExpense;
+      final deleteFg = expenseColor.computeLuminance() > 0.24
+          ? AppColors.darkBackground
+          : Colors.white;
+
+      return AlertDialog(
+        backgroundColor: isDark ? AppColors.darkSurface : null,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: isDark
+              ? BorderSide(color: Colors.white.withValues(alpha: 0.14))
+              : BorderSide.none,
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.delete_outline_rounded, color: expenseColor, size: 22),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                context.tr('qt_delete_title'),
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: ctx.appTextPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          context.tr(
+            'qt_delete_content',
+            params: {'title': template.title},
+          ),
+          style: TextStyle(
+            fontSize: 14,
+            color: ctx.appTextPrimary,
+            height: 1.4,
+          ),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: Text(
-              context.tr('qt_delete_title'),
-              style:
-                  const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              context.tr('common_cancel'),
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: ctx.appTextSecondary,
+              ),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: expenseColor,
+              foregroundColor: deleteFg,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(
+              context.tr('common_delete'),
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
         ],
-      ),
-      content: Text(
-        context.tr(
-          'qt_delete_content',
-          params: {'title': template.title},
-        ),
-        style: TextStyle(
-          fontSize: 14,
-          color: context.appTextPrimary,
-          height: 1.4,
-        ),
-      ),
-      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(false),
-          child: Text(
-            context.tr('common_cancel'),
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              color: context.appTextSecondary,
-            ),
-          ),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.expense,
-            foregroundColor: Colors.white,
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-          onPressed: () => Navigator.of(ctx).pop(true),
-          child: Text(
-            context.tr('common_delete'),
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-      ],
-    ),
+      );
+    },
   );
   return result == true;
 }
@@ -691,10 +712,12 @@ class _TemplateNavButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = context.isDarkMode;
+
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: context.appInputFill,
+        color: isDark ? AppColors.darkInputFill : context.appInputFill,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           onTap: onTap,
@@ -704,12 +727,17 @@ class _TemplateNavButton extends StatelessWidget {
             height: height,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: context.appBorder, width: 1),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.14)
+                    : context.appBorder,
+                width: 1,
+              ),
             ),
             child: Icon(
               icon,
               size: 16,
-              color: AppColors.primaryLight,
+              color: context.appAccent,
             ),
           ),
         ),

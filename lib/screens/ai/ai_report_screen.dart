@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -1074,15 +1075,26 @@ class _AiReportScreenState extends State<AiReportScreen> {
                               }
                             },
                           ),
-                          sectionsSpace: 3,
+                          sectionsSpace: entries.length > 1 &&
+                                  entries.any(
+                                    (e) => total > 0 && (e.value / total) < 0.02,
+                                  )
+                              ? 1.5
+                              : 3,
                           centerSpaceRadius: 38,
                           startDegreeOffset: -90,
                           sections: List.generate(entries.length, (i) {
                             final isSelected = i == safeSelectedIdx;
                             final baseColor =
                                 _chartColors[i % _chartColors.length];
+                            // Đảm bảo lát cắt nhỏ không làm lát 99.99% chạm ngưỡng 360° khiến Path.combine bị rỗng
+                            final visualValue = entries.length > 1 &&
+                                    total > 0 &&
+                                    entries[i].value > 0
+                                ? math.max(entries[i].value, total * 0.015)
+                                : entries[i].value;
                             return PieChartSectionData(
-                              value: entries[i].value,
+                              value: visualValue,
                               color: isSelected
                                   ? baseColor
                                   : baseColor.withValues(alpha: 0.78),

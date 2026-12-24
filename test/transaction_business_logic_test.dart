@@ -1,8 +1,11 @@
-import 'package:flutter/services.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:finance_ai_app/models/transaction_model.dart';
 import 'package:finance_ai_app/models/wallet_model.dart';
 import 'package:finance_ai_app/models/saving_goal_model.dart';
+import 'package:finance_ai_app/screens/home/transaction_detail_screen.dart';
+import 'package:finance_ai_app/services/firestore_service.dart';
 import 'package:finance_ai_app/utils/formatters.dart';
 import 'package:finance_ai_app/utils/transaction_business_logic.dart';
 
@@ -610,6 +613,462 @@ void main() {
       expect(synced.withdrawableForWallet('w_cash'), equals(10000000.0));
       expect(synced.withdrawableForWallet('w_mb'), equals(2000000.0));
       expect(synced.unattributedSavedAmount, equals(0.0));
+    });
+
+    test(
+        '12. Chặn xóa lệnh Rút mục tiêu nếu hoàn tác làm vượt quá targetAmount (tránh bốc hơi tiền)',
+        () {
+      final fullGoal = SavingGoal(
+        goalId: 'g_full',
+        userId: 'u_1',
+        name: 'Laptop',
+        targetAmount: 5000000.0,
+        savedAmount: 5000000.0,
+        months: 6,
+        createdAt: DateTime(2026, 11, 1),
+        sourcesSynced: true,
+        walletSources: {
+          'w_source': const GoalWalletSource(
+            walletId: 'w_source',
+            walletName: 'Ví Tiền Mặt',
+            totalDeposited: 7000000.0,
+            withdrawableAmount: 5000000.0,
+          ),
+        },
+      );
+
+      final richWallet = Wallet(
+        walletId: 'w_source',
+        userId: 'u_1',
+        walletName: 'Ví Tiền Mặt',
+        type: 'cash',
+        balance: 5000000.0,
+        createdAt: DateTime(2026, 11, 1),
+        isActive: true,
+      );
+
+      final oldWithdraw = AppTransaction(
+        transactionId: 'tx_wdr_over',
+        userId: 'u_1',
+        walletId: 'w_source',
+        categoryId: '',
+        amount: 2000000.0,
+        type: 'goal_withdraw',
+        goalId: 'g_full',
+        date: DateTime(2026, 11, 5),
+      );
+
+      expect(
+        () => TransactionBusinessLogic.processDeleteTransaction(
+          tx: oldWithdraw,
+          wallet: richWallet,
+          goal: fullGoal,
+        ),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            contains('vượt quá số tiền đích'),
+          ),
+        ),
+      );
+    });
+
+    test(
+        '13. Chặn xóa giao dịch nạp/rút mục tiêu khi mục tiêu liên kết đã bị xóa (goal == null)',
+        () {
+      final depTx = AppTransaction(
+        transactionId: 'tx_dep_orphan',
+        userId: 'u_1',
+        walletId: 'w_source',
+        categoryId: '',
+        amount: 200000.0,
+        type: 'goal_deposit',
+        goalId: 'g_deleted',
+        date: DateTime(2026, 11, 5),
+      );
+
+      final wdrTx = AppTransaction(
+        transactionId: 'tx_wdr_orphan',
+        userId: 'u_1',
+        walletId: 'w_source',
+        categoryId: '',
+        amount: 100000.0,
+        type: 'goal_withdraw',
+        goalId: 'g_deleted',
+        date: DateTime(2026, 11, 6),
+      );
+
+      expect(
+        () => TransactionBusinessLogic.processDeleteTransaction(
+          tx: depTx,
+          wallet: sourceWallet,
+          goal: null,
+        ),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            contains('Mục tiêu tiết kiệm liên kết đã bị xóa'),
+          ),
+        ),
+      );
+
+      expect(
+        () => TransactionBusinessLogic.processDeleteTransaction(
+          tx: wdrTx,
+          wallet: sourceWallet,
+          goal: null,
+        ),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            contains('Mục tiêu tiết kiệm liên kết đã bị xóa'),
+          ),
+        ),
+      );
+    });
+
+    test(
+        '14. validateDeleteSavingGoal chặn xóa mục tiêu đang còn tiền và cho phép xóa khi đã về 0đ',
+        () {
+      expect(
+        () => TransactionBusinessLogic.validateDeleteSavingGoal(goal),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            contains('Mục tiêu vẫn còn tiền tích lũy'),
+          ),
+        ),
+      );
+
+      final emptyGoal = goal.copyWith(savedAmount: 0.0);
+      expect(
+        () => TransactionBusinessLogic.validateDeleteSavingGoal(emptyGoal),
+        returnsNormally,
+      );
+    });
+  });
+
+  group('FirestoreService Saving Goal & Transfer Delete Integration Tests', () {
+    test(
+        '1. Nạp -> Xóa Nạp; Nạp -> Rút -> Chặn xóa Nạp -> Xóa Rút -> Xóa Nạp; Chặn xóa Mục tiêu còn tiền',
+        () async {
+      final fakeDb = FakeFirebaseFirestore();
+      final service = FirestoreService(firestore: fakeDb);
+
+      await fakeDb.collection('wallets').doc('w_a').set(
+            Wallet(
+              walletId: 'w_a',
+              userId: 'u_1',
+              walletName: 'Ví A',
+              type: 'cash',
+              balance: 10000000.0,
+              createdAt: DateTime(2026, 11, 1),
+              isActive: true,
+            ).toMap(),
+          );
+      await fakeDb.collection('wallets').doc('w_b').set(
+            Wallet(
+              walletId: 'w_b',
+              userId: 'u_1',
+              walletName: 'Ví B',
+              type: 'bank',
+              balance: 1000000.0,
+              createdAt: DateTime(2026, 11, 1),
+              isActive: true,
+            ).toMap(),
+          );
+      await fakeDb.collection('savingGoals').doc('g_1').set(
+            SavingGoal(
+              goalId: 'g_1',
+              userId: 'u_1',
+              name: 'Laptop',
+              targetAmount: 5000000.0,
+              savedAmount: 0.0,
+              months: 6,
+              createdAt: DateTime(2026, 11, 1),
+              sourcesSynced: true,
+            ).toMap(),
+          );
+
+      // A. Nạp 2tr rồi xóa ngay -> hoàn 2tr về Ví A, mục tiêu về 0
+      final dep1 = AppTransaction(
+        transactionId: '',
+        userId: 'u_1',
+        walletId: 'w_a',
+        categoryId: '',
+        amount: 2000000.0,
+        type: 'goal_deposit',
+        goalId: 'g_1',
+        date: DateTime(2026, 11, 2),
+      );
+      final dep1Id = await service.createTransaction(dep1);
+      expect(
+        ((await fakeDb.collection('wallets').doc('w_a').get()).data()!['balance']
+                as num)
+            .toDouble(),
+        equals(8000000.0),
+      );
+
+      await service.deleteTransaction(
+        AppTransaction(
+          transactionId: dep1Id,
+          userId: dep1.userId,
+          walletId: dep1.walletId,
+          categoryId: '',
+          amount: dep1.amount,
+          type: dep1.type,
+          goalId: dep1.goalId,
+          date: dep1.date,
+        ),
+      );
+      expect(
+        ((await fakeDb.collection('wallets').doc('w_a').get()).data()!['balance']
+                as num)
+            .toDouble(),
+        equals(10000000.0),
+      );
+      expect(
+        ((await fakeDb.collection('savingGoals').doc('g_1').get())
+                .data()!['savedAmount'] as num)
+            .toDouble(),
+        equals(0.0),
+      );
+
+      // B. Nạp 2tr -> Chặn xóa mục tiêu đang còn tiền -> Rút 2tr -> Chặn xóa lệnh Nạp -> Xóa lệnh Rút -> Xóa lệnh Nạp
+      final dep2Id = await service.createTransaction(dep1);
+      await expectLater(
+        () => service.deleteSavingGoal('g_1'),
+        throwsA(isA<Exception>()),
+      );
+
+      final wdr1 = AppTransaction(
+        transactionId: '',
+        userId: 'u_1',
+        walletId: 'w_a',
+        categoryId: '',
+        amount: 2000000.0,
+        type: 'goal_withdraw',
+        goalId: 'g_1',
+        date: DateTime(2026, 11, 3),
+      );
+      final wdr1Id = await service.createTransaction(wdr1);
+
+      // Không cho xóa lệnh nạp khi đã rút hết
+      final dep2Obj = AppTransaction(
+        transactionId: dep2Id,
+        userId: 'u_1',
+        walletId: 'w_a',
+        categoryId: '',
+        amount: 2000000.0,
+        type: 'goal_deposit',
+        goalId: 'g_1',
+        date: DateTime(2026, 11, 2),
+      );
+      await expectLater(
+        () => service.deleteTransaction(dep2Obj),
+        throwsA(isA<Exception>()),
+      );
+
+      // Xóa lệnh rút trước -> mục tiêu quay lại 2tr, ví A về 8tr
+      await service.deleteTransaction(
+        AppTransaction(
+          transactionId: wdr1Id,
+          userId: 'u_1',
+          walletId: 'w_a',
+          categoryId: '',
+          amount: 2000000.0,
+          type: 'goal_withdraw',
+          goalId: 'g_1',
+          date: DateTime(2026, 11, 3),
+        ),
+      );
+      expect(
+        ((await fakeDb.collection('wallets').doc('w_a').get()).data()!['balance']
+                as num)
+            .toDouble(),
+        equals(8000000.0),
+      );
+      expect(
+        ((await fakeDb.collection('savingGoals').doc('g_1').get())
+                .data()!['savedAmount'] as num)
+            .toDouble(),
+        equals(2000000.0),
+      );
+
+      // Sau khi xóa lệnh rút thì xóa lệnh nạp thành công -> Ví A về 10tr, Mục tiêu về 0
+      await service.deleteTransaction(dep2Obj);
+      expect(
+        ((await fakeDb.collection('wallets').doc('w_a').get()).data()!['balance']
+                as num)
+            .toDouble(),
+        equals(10000000.0),
+      );
+      expect(
+        ((await fakeDb.collection('savingGoals').doc('g_1').get())
+                .data()!['savedAmount'] as num)
+            .toDouble(),
+        equals(0.0),
+      );
+
+      // Khi mục tiêu đã về 0đ thì xóa mục tiêu thành công
+      await service.deleteSavingGoal('g_1');
+      expect((await fakeDb.collection('savingGoals').doc('g_1').get()).exists,
+          isFalse);
+
+      // C. Chuyển tiền Ví A -> Ví B rồi xóa -> hoàn tác đủ cả 2 ví
+      final trfTx = AppTransaction(
+        transactionId: '',
+        userId: 'u_1',
+        walletId: 'w_a',
+        toWalletId: 'w_b',
+        categoryId: '',
+        amount: 1000000.0,
+        type: 'transfer',
+        date: DateTime(2026, 11, 4),
+      );
+      final trfId = await service.createTransaction(trfTx);
+      await service.deleteTransaction(
+        AppTransaction(
+          transactionId: trfId,
+          userId: 'u_1',
+          walletId: 'w_a',
+          toWalletId: 'w_b',
+          categoryId: '',
+          amount: 1000000.0,
+          type: 'transfer',
+          date: DateTime(2026, 11, 4),
+        ),
+      );
+      expect(
+        ((await fakeDb.collection('wallets').doc('w_a').get()).data()!['balance']
+                as num)
+            .toDouble(),
+        equals(10000000.0),
+      );
+      expect(
+        ((await fakeDb.collection('wallets').doc('w_b').get()).data()!['balance']
+                as num)
+            .toDouble(),
+        equals(1000000.0),
+      );
+    });
+
+    testWidgets(
+        '2. TransactionDetailScreen hiện banner cảnh báo & hộp thoại hướng dẫn 2 cách khi bấm Xóa lệnh Nạp 100 đã rút 20',
+        (tester) async {
+      final fakeDb = FakeFirebaseFirestore();
+      final service = FirestoreService(firestore: fakeDb);
+
+      await fakeDb.collection('wallets').doc('w_a').set(
+            Wallet(
+              walletId: 'w_a',
+              userId: 'u_1',
+              walletName: 'Ví A',
+              type: 'cash',
+              balance: 100000.0,
+              createdAt: DateTime(2026, 11, 1),
+              isActive: true,
+            ).toMap(),
+          );
+      await fakeDb.collection('savingGoals').doc('g_1').set(
+            SavingGoal(
+              goalId: 'g_1',
+              userId: 'u_1',
+              name: 'Tiết kiệm',
+              targetAmount: 500000.0,
+              savedAmount: 0.0,
+              months: 6,
+              createdAt: DateTime(2026, 11, 1),
+              sourcesSynced: true,
+            ).toMap(),
+          );
+
+      // Nạp 100.000 -> Rút 20.000 (còn 80.000 trong mục tiêu)
+      final depId = await service.createTransaction(
+        AppTransaction(
+          transactionId: '',
+          userId: 'u_1',
+          walletId: 'w_a',
+          categoryId: '',
+          amount: 100000.0,
+          type: 'goal_deposit',
+          goalId: 'g_1',
+          date: DateTime(2026, 11, 2),
+        ),
+      );
+      await service.createTransaction(
+        AppTransaction(
+          transactionId: '',
+          userId: 'u_1',
+          walletId: 'w_a',
+          categoryId: '',
+          amount: 20000.0,
+          type: 'goal_withdraw',
+          goalId: 'g_1',
+          date: DateTime(2026, 11, 3),
+        ),
+      );
+
+      final depositTx = AppTransaction(
+        transactionId: depId,
+        userId: 'u_1',
+        walletId: 'w_a',
+        categoryId: '',
+        amount: 100000.0,
+        type: 'goal_deposit',
+        goalId: 'g_1',
+        date: DateTime(2026, 11, 2),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          themeMode: ThemeMode.dark,
+          darkTheme: ThemeData(
+            useMaterial3: true,
+            brightness: Brightness.dark,
+          ),
+          home: TransactionDetailScreen(
+            transaction: depositTx,
+            firestoreService: service,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Hiện banner cảnh báo nhẹ ngay trên màn chi tiết
+      expect(
+        find.byKey(const ValueKey('tx_detail_goal_dep_locked_banner')),
+        findsOneWidget,
+      );
+
+      // 2. Bấm nút Xóa -> mở thẳng hộp thoại hướng dẫn 2 cách xử lý (không hiện lỗi đỏ)
+      await tester.tap(find.byType(OutlinedButton));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('tx_detail_dep_blocked_dialog')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Không thể xóa trực tiếp giao dịch nạp'),
+        findsOneWidget,
+      );
+
+      // Đóng hộp thoại và xác nhận dữ liệu vẫn nguyên vẹn
+      await tester.tap(find.text('Đã hiểu'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('tx_detail_dep_blocked_dialog')),
+        findsNothing,
+      );
+      expect(
+        (await fakeDb.collection('transactions').doc(depId).get()).exists,
+        isTrue,
+      );
     });
   });
 

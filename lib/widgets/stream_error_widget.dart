@@ -42,19 +42,32 @@ class StreamErrorWidget extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: isIndexBuilding
-                    ? AppColors.warningBackground
-                    : AppColors.expenseBackground,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                icon,
-                color: isIndexBuilding ? AppColors.warning : AppColors.expense,
-                size: 36,
-              ),
+            Builder(
+              builder: (context) {
+                final isDark = context.isDarkMode;
+                final errColor = isIndexBuilding
+                    ? (isDark ? AppColors.goldGlow : AppColors.warning)
+                    : context.appExpense;
+                return Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? errColor.withValues(alpha: 0.16)
+                        : (isIndexBuilding
+                            ? AppColors.warningBackground
+                            : AppColors.expenseBackground),
+                    shape: BoxShape.circle,
+                    border: isDark
+                        ? Border.all(color: errColor.withValues(alpha: 0.36))
+                        : null,
+                  ),
+                  child: Icon(
+                    icon,
+                    color: errColor,
+                    size: 36,
+                  ),
+                );
+              },
             ),
             const SizedBox(height: 16),
             Text(

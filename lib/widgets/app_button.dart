@@ -23,27 +23,36 @@ class AppButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = context.isDarkMode;
+    final effectiveBg = backgroundColor ?? context.appAccent;
+    final autoFg = effectiveBg.computeLuminance() > 0.24
+        ? AppColors.darkBackground
+        : Colors.white;
+    final effectiveFg = textColor ?? autoFg;
     return SizedBox(
       height: height,
       width: double.infinity,
       child: ElevatedButton(
         onPressed: isLoading ? null : onPressed,
         style: ElevatedButton.styleFrom(
-          backgroundColor: backgroundColor ?? AppColors.primary,
-          foregroundColor: textColor ?? Colors.white,
+          backgroundColor: effectiveBg,
+          foregroundColor: effectiveFg,
+          elevation: isDark ? 0 : null,
+          shadowColor: isDark ? effectiveBg.withValues(alpha: 0.35) : null,
           disabledBackgroundColor: backgroundColor != null
               ? backgroundColor!.withAlpha(115)
-              : (context.isDarkMode ? AppColors.slate700 : AppColors.slate300),
-          disabledForegroundColor:
-              backgroundColor != null ? Colors.white.withAlpha(190) : null,
+              : (isDark ? AppColors.slate700 : AppColors.slate300),
+          disabledForegroundColor: backgroundColor != null
+              ? effectiveFg.withAlpha(190)
+              : (isDark ? AppColors.darkTextSecondary : null),
         ),
         child: isLoading
-            ? const SizedBox(
+            ? SizedBox(
                 width: 22,
                 height: 22,
                 child: CircularProgressIndicator(
                   strokeWidth: 2.5,
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                  valueColor: AlwaysStoppedAnimation<Color>(effectiveFg),
                 ),
               )
             : Row(
@@ -104,7 +113,16 @@ class AppOutlinedButton extends StatelessWidget {
         onPressed: isLoading ? null : onPressed,
         style: OutlinedButton.styleFrom(
           foregroundColor: textColor ?? context.appTextPrimary,
-          side: BorderSide(color: borderColor ?? context.appBorder, width: 1),
+          backgroundColor: context.isDarkMode
+              ? AppColors.darkCard.withValues(alpha: 0.55)
+              : null,
+          side: BorderSide(
+            color: borderColor ??
+                (context.isDarkMode
+                    ? Colors.white.withValues(alpha: 0.18)
+                    : context.appBorder),
+            width: 1.15,
+          ),
         ),
         child: isLoading
             ? SizedBox(

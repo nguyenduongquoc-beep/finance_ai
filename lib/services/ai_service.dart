@@ -1,8 +1,10 @@
+import 'dart:async' show TimeoutException;
 import 'dart:io';
 import 'package:flutter/foundation.dart'
     show debugPrint, kIsWeb, visibleForTesting;
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart' show getTemporaryDirectory;
 import 'dart:typed_data';
 import 'dart:convert';
@@ -36,6 +38,43 @@ class AiService {
     'gemini-flash-latest', // dự phòng 3
   ];
 
+  // ============================================================
+  // TẦNG DỰ PHÒNG 2 (CLOUD MIỄN PHÍ KHÁC HÃNG: GROQ & OPENROUTER)
+  // Tự động kích hoạt khi toàn bộ chuỗi Gemini quá tải (503/429/Timeout)
+  // ============================================================
+  static final Uri _groqChatCompletionsUri =
+      Uri.parse('https://api.groq.com/openai/v1/chat/completions');
+  static final Uri _openRouterChatCompletionsUri =
+      Uri.parse('https://openrouter.ai/api/v1/chat/completions');
+
+  static const List<String> _groqVisionFallbackModels = [
+    'meta-llama/llama-4-scout-17b-16e-instruct',
+    'meta-llama/llama-4-maverick-17b-128e-instruct',
+  ];
+
+  static const List<String> _groqTextFallbackModels = [
+    'llama-3.3-70b-versatile',
+    'llama-3.1-8b-instant',
+  ];
+
+  static const List<String> _openRouterVisionFallbackModels = [
+    'google/gemma-3-27b-it:free',
+    'qwen/qwen2.5-vl-32b-instruct:free',
+  ];
+
+  static const List<String> _openRouterTextFallbackModels = [
+    'google/gemma-3-27b-it:free',
+    'meta-llama/llama-3.3-70b-instruct:free',
+  ];
+
+  /// Kiểm tra API key đã được điền thực tế (không rỗng và không phải chuỗi placeholder `YOUR_...`)
+  @visibleForTesting
+  static bool isUsableApiKey(String? key) {
+    if (key == null) return false;
+    final trimmed = key.trim();
+    return trimmed.isNotEmpty && !trimmed.startsWith('YOUR_');
+  }
+
   final AiRuntimeConfig? _runtimeConfigOverride;
   final List<FinancialKnowledgeArticle>? _knowledgeArticlesOverride;
   final Future<String?> Function(
@@ -48,6 +87,15 @@ class AiService {
     List<Content> content,
     double temperature,
   )? _streamGeneratorOverride;
+  final Future<String?> Function(
+    String providerName,
+    String modelName,
+    List<Content> content,
+    bool includeImages,
+  )? _externalProviderGeneratorOverride;
+  final Future<String?> Function(Uint8List imageBytes)? _onDeviceOcrOverride;
+  final String? _groqApiKeyOverride;
+  final String? _openRouterApiKeyOverride;
 
   final List<Content> _chatHistory = [];
   String _lastModelUsed = '';
@@ -66,15 +114,34 @@ class AiService {
       List<Content> content,
       double temperature,
     )? streamGeneratorOverride,
+    @visibleForTesting
+    Future<String?> Function(
+      String providerName,
+      String modelName,
+      List<Content> content,
+      bool includeImages,
+    )? externalProviderGeneratorOverride,
+    @visibleForTesting
+    Future<String?> Function(Uint8List imageBytes)? onDeviceOcrOverride,
+    @visibleForTesting String? groqApiKeyOverride,
+    @visibleForTesting String? openRouterApiKeyOverride,
   })  : _runtimeConfigOverride = runtimeConfigOverride,
         _knowledgeArticlesOverride = knowledgeArticlesOverride,
         _contentGeneratorOverride = contentGeneratorOverride,
-        _streamGeneratorOverride = streamGeneratorOverride {
+        _streamGeneratorOverride = streamGeneratorOverride,
+        _externalProviderGeneratorOverride = externalProviderGeneratorOverride,
+        _onDeviceOcrOverride = onDeviceOcrOverride,
+        _groqApiKeyOverride = groqApiKeyOverride,
+        _openRouterApiKeyOverride = openRouterApiKeyOverride {
     debugPrint('🔧 Model fallback chain: $effectiveModelChain');
+    final hasAnyProviderKey = isUsableApiKey(geminiApiKey) ||
+        isUsableApiKey(_groqApiKeyOverride ?? groqApiKey) ||
+        isUsableApiKey(_openRouterApiKeyOverride ?? openRouterApiKey);
     if (!allowMissingApiKeyForTest &&
         _contentGeneratorOverride == null &&
         _streamGeneratorOverride == null &&
-        (geminiApiKey.isEmpty || geminiApiKey == 'YOUR_GEMINI_API_KEY_HERE')) {
+        _externalProviderGeneratorOverride == null &&
+        !hasAnyProviderKey) {
       throw Exception(
           AppLocalizations.tr('svc_ai_no_api_key'));
     }
@@ -135,19 +202,388 @@ class AiService {
     return e.toString().contains('NO_NETWORK');
   }
 
-  // Hàm helper gọi generateContent có tự động thử model dự phòng khi gặp lỗi hoặc đầu ra không hợp lệ
+  /// Nhận diện lỗi quá tải / phản hồi chậm từ máy chủ AI (503, 429, TimeoutException)
+  static bool _isTransientServerBusy(Object e) {
+    if (e is TimeoutException) return true;
+    final msg = e.toString().toLowerCase();
+    return msg.contains('ai_server_busy') ||
+        msg.contains('timeoutexception') ||
+        msg.contains('[503]') ||
+        msg.contains('status: 503') ||
+        msg.contains(' 503 ') ||
+        msg.contains('unavailable') ||
+        msg.contains('high demand') ||
+        msg.contains('[429]') ||
+        msg.contains('resource_exhausted') ||
+        msg.contains('overloaded');
+  }
+
+  /// Kiểm tra 1 exception có phải là lỗi quá tải tạm thời từ máy chủ Gemini hay không.
+  static bool isServerBusyException(Object e) {
+    return _isTransientServerBusy(e);
+  }
+
+  /// Xác định thinkingLevel phù hợp theo từng thế hệ model để tránh độ trễ quá cao (>24s)
+  /// ở các model mặc định thinking `MEDIUM` (3.6, 3.8).
+  @visibleForTesting
+  static String? recommendedThinkingLevel(
+    String modelName, {
+    bool preferMinimal = false,
+  }) {
+    final lower = modelName.toLowerCase();
+    if (lower.contains('flash-latest') || lower.startsWith('gemini-2.')) {
+      return null;
+    }
+    if (lower.contains('3.5-flash-lite') ||
+        lower.contains('3.1-flash-lite') ||
+        lower.contains('3.6-flash') ||
+        lower.contains('3-flash-preview')) {
+      return preferMinimal ? 'MINIMAL' : 'LOW';
+    }
+    if (lower.startsWith('gemini-3') || lower.startsWith('gemini-4')) {
+      return 'LOW';
+    }
+    return null;
+  }
+
+  /// Gemini 3.6+ và 4.x đã deprecate `temperature` (API bỏ qua hoặc cảnh báo).
+  @visibleForTesting
+  static bool supportsLegacySamplingTemperature(String modelName) {
+    final lower = modelName.toLowerCase();
+    return lower.startsWith('gemini-2.') || lower.contains('flash-latest');
+  }
+
+  /// Tạo payload REST `generateContent` chuẩn, hỗ trợ `thinkingConfig` và multimodal inlineData.
+  @visibleForTesting
+  static Map<String, dynamic> buildGenerateContentRestBody({
+    required String modelName,
+    required List<Content> contents,
+    double? temperature,
+    String? responseMimeType,
+    bool preferMinimalThinking = false,
+  }) {
+    final serializedContents = contents.map((c) {
+      final partsJson = <Map<String, dynamic>>[];
+      for (final p in c.parts) {
+        if (p is TextPart) {
+          partsJson.add({'text': p.text});
+        } else if (p is DataPart) {
+          partsJson.add({
+            'inlineData': {
+              'mimeType': p.mimeType,
+              'data': base64Encode(p.bytes),
+            },
+          });
+        }
+      }
+      return {
+        'role': c.role ?? 'user',
+        'parts': partsJson,
+      };
+    }).toList();
+
+    final genConfig = <String, dynamic>{};
+    if (responseMimeType != null && responseMimeType.isNotEmpty) {
+      genConfig['responseMimeType'] = responseMimeType;
+    }
+    if (temperature != null && supportsLegacySamplingTemperature(modelName)) {
+      genConfig['temperature'] = temperature;
+    }
+    final thinkingLevel = recommendedThinkingLevel(
+      modelName,
+      preferMinimal: preferMinimalThinking,
+    );
+    if (thinkingLevel != null) {
+      genConfig['thinkingConfig'] = {'thinkingLevel': thinkingLevel};
+    }
+
+    return {
+      'contents': serializedContents,
+      if (genConfig.isNotEmpty) 'generationConfig': genConfig,
+    };
+  }
+
+  Future<String> _callGeminiRestGenerateContent({
+    required String modelName,
+    required List<Content> contents,
+    required double temperature,
+    String? responseMimeType,
+    bool preferMinimalThinking = false,
+    required Duration timeout,
+  }) async {
+    final uri = Uri.parse(
+      'https://generativelanguage.googleapis.com/v1beta/models/$modelName:generateContent',
+    );
+    final body = buildGenerateContentRestBody(
+      modelName: modelName,
+      contents: contents,
+      temperature: temperature,
+      responseMimeType: responseMimeType,
+      preferMinimalThinking: preferMinimalThinking,
+    );
+
+    final res = await http
+        .post(
+          uri,
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': geminiApiKey,
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(timeout);
+
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('GenerativeAIException: Server Error [${res.statusCode}]: ${res.body}');
+    }
+
+    final decoded = jsonDecode(res.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('INVALID_GEMINI_RESPONSE_BODY');
+    }
+    final candidates = decoded['candidates'];
+    if (candidates is! List || candidates.isEmpty) {
+      throw const FormatException('EMPTY_GEMINI_CANDIDATES');
+    }
+    final firstCandidate = candidates.first;
+    final contentMap = firstCandidate is Map ? firstCandidate['content'] : null;
+    final parts = contentMap is Map ? contentMap['parts'] : null;
+    if (parts is! List) return '';
+
+    final buffer = StringBuffer();
+    for (final part in parts) {
+      if (part is Map && part['thought'] != true && part['text'] is String) {
+        buffer.write(part['text'] as String);
+      }
+    }
+    return buffer.toString();
+  }
+
+  /// Tạo payload chuẩn OpenAI-compatible Chat Completions (dùng chung cho Groq Cloud & OpenRouter)
+  @visibleForTesting
+  static Map<String, dynamic> buildOpenAiCompatibleChatBody({
+    required String modelName,
+    required List<Content> contents,
+    double? temperature,
+    String? responseMimeType,
+    bool includeImages = true,
+  }) {
+    final messages = <Map<String, dynamic>>[];
+    bool containsJsonKeyword = false;
+
+    for (final c in contents) {
+      final role = c.role == 'model' ? 'assistant' : 'user';
+      final textBuffer = StringBuffer();
+      final multimodalParts = <Map<String, dynamic>>[];
+      bool hasImageInMessage = false;
+
+      for (final p in c.parts) {
+        if (p is TextPart && p.text.isNotEmpty) {
+          if (textBuffer.isNotEmpty) textBuffer.writeln();
+          textBuffer.write(p.text);
+          if (p.text.toLowerCase().contains('json')) {
+            containsJsonKeyword = true;
+          }
+          multimodalParts.add({'type': 'text', 'text': p.text});
+        } else if (includeImages && p is DataPart) {
+          hasImageInMessage = true;
+          multimodalParts.add({
+            'type': 'image_url',
+            'image_url': {
+              'url': 'data:${p.mimeType};base64,${base64Encode(p.bytes)}',
+            },
+          });
+        }
+      }
+
+      if (hasImageInMessage) {
+        messages.add({
+          'role': role,
+          'content': multimodalParts,
+        });
+      } else {
+        final plainText = textBuffer.toString();
+        if (plainText.isNotEmpty) {
+          messages.add({
+            'role': role,
+            'content': plainText,
+          });
+        }
+      }
+    }
+
+    final wantsJson = responseMimeType == 'application/json';
+    if (wantsJson && !containsJsonKeyword) {
+      messages.insert(0, {
+        'role': 'system',
+        'content': 'Respond strictly with a valid JSON object.',
+      });
+    }
+
+    return {
+      'model': modelName,
+      'messages': messages,
+      if (temperature != null) 'temperature': temperature,
+      if (wantsJson) 'response_format': {'type': 'json_object'},
+    };
+  }
+
+  Future<String> _callOpenAiCompatibleChatCompletions({
+    required Uri endpoint,
+    required String apiKey,
+    required String providerLabel,
+    required String modelName,
+    required List<Content> contents,
+    required double temperature,
+    String? responseMimeType,
+    required bool includeImages,
+    required Duration timeout,
+    Map<String, String>? extraHeaders,
+  }) async {
+    final body = buildOpenAiCompatibleChatBody(
+      modelName: modelName,
+      contents: contents,
+      temperature: temperature,
+      responseMimeType: responseMimeType,
+      includeImages: includeImages,
+    );
+
+    final res = await http
+        .post(
+          endpoint,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ${apiKey.trim()}',
+            ...?extraHeaders,
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(timeout);
+
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception(
+          '$providerLabel Server Error [${res.statusCode}]: ${res.body}');
+    }
+
+    final decoded = jsonDecode(res.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw FormatException('INVALID_${providerLabel}_RESPONSE_BODY');
+    }
+    final choices = decoded['choices'];
+    if (choices is! List || choices.isEmpty) {
+      throw FormatException('EMPTY_${providerLabel}_CHOICES');
+    }
+    final firstChoice = choices.first;
+    final message = firstChoice is Map ? firstChoice['message'] : null;
+    final contentField = message is Map ? message['content'] : null;
+    if (contentField is String) {
+      return contentField;
+    }
+    if (contentField is List) {
+      final buf = StringBuffer();
+      for (final item in contentField) {
+        if (item is Map && item['text'] is String) {
+          buf.write(item['text'] as String);
+        }
+      }
+      return buf.toString();
+    }
+    return '';
+  }
+
+  static bool _contentsContainImage(List<Content> contents) {
+    for (final c in contents) {
+      for (final p in c.parts) {
+        if (p is DataPart) return true;
+      }
+    }
+    return false;
+  }
+
+  Future<GenerateContentResponse?> _tryExternalProviderFallback({
+    required String providerId,
+    required Uri endpoint,
+    required String apiKey,
+    required List<({String model, bool includeImages})> candidates,
+    required List<Content> content,
+    required double effectiveTemp,
+    required String? responseMimeType,
+    required bool Function(String text)? responseValidator,
+    required Duration timeout,
+    required void Function(Object error, bool isBusy) onAttemptError,
+    Map<String, String>? extraHeaders,
+  }) async {
+    final extOverride = _externalProviderGeneratorOverride;
+    for (final candidate in candidates) {
+      try {
+        debugPrint(
+            '🚀 Đang gọi dự phòng [$providerId] với model: ${candidate.model} (includeImages: ${candidate.includeImages})');
+        final String text;
+        if (extOverride != null) {
+          text = await extOverride(
+                providerId,
+                candidate.model,
+                content,
+                candidate.includeImages,
+              ) ??
+              '';
+        } else {
+          text = await _callOpenAiCompatibleChatCompletions(
+            endpoint: endpoint,
+            apiKey: apiKey,
+            providerLabel: providerId.toUpperCase(),
+            modelName: candidate.model,
+            contents: content,
+            temperature: effectiveTemp,
+            responseMimeType: responseMimeType,
+            includeImages: candidate.includeImages,
+            timeout: timeout,
+            extraHeaders: extraHeaders,
+          );
+        }
+        if (responseValidator != null && !responseValidator(text)) {
+          throw const FormatException('INVALID_STRUCTURED_RESPONSE');
+        }
+        _lastModelUsed = '$providerId/${candidate.model}';
+        return GenerateContentResponse([
+          Candidate(
+            Content.model([TextPart(text)]),
+            null,
+            null,
+            null,
+            null,
+          ),
+        ], null);
+      } catch (e) {
+        if (_isNetworkError(e)) {
+          debugPrint(
+              '⚠️ Phát hiện lỗi mất mạng khi gọi [$providerId] "${candidate.model}": $e');
+          throw Exception('NO_NETWORK');
+        }
+        onAttemptError(e, _isTransientServerBusy(e));
+        debugPrint(
+            '⚠️ Dự phòng [$providerId] "${candidate.model}" thất bại: $e — thử model tiếp theo...');
+      }
+    }
+    return null;
+  }
+
+  // Hàm helper gọi generateContent có tự động thử model dự phòng (Gemini -> Groq -> OpenRouter)
   Future<GenerateContentResponse> _generateWithFallback(
     List<Content> content, {
     double? temperatureOverride,
     String? responseMimeType,
     bool Function(String text)? responseValidator,
-    Duration timeout = const Duration(seconds: 18),
+    Duration timeout = const Duration(seconds: 28),
+    List<String>? modelChainOverride,
+    bool preferMinimalThinking = false,
+    bool allowTextFallbackOnMultimodal = false,
   }) async {
     final cfg = effectiveRuntimeConfig;
     if (!cfg.isEnabled) {
       throw Exception('AI_FEATURES_DISABLED');
     }
-    final chain = effectiveModelChain;
+    final chain = modelChainOverride ?? effectiveModelChain;
     final effectiveTemp = (temperatureOverride ?? cfg.temperature).clamp(
       AiRuntimeConfig.kMinTemperature,
       AiRuntimeConfig.kMaxTemperature,
@@ -155,57 +591,155 @@ class AiService {
     final customGen = _contentGeneratorOverride;
 
     Exception? lastError;
-    for (final modelName in chain) {
-      try {
-        debugPrint(
-            '🚀 Đang gọi Gemini với model: $modelName (temp: $effectiveTemp)');
-        if (customGen != null) {
-          final text = await customGen(
-            modelName,
-            content,
-            effectiveTemp,
+    int totalAttempts = 0;
+    int busyErrorCount = 0;
+
+    // ------------------------------------------------------------
+    // TẦNG 1: GEMINI API (PRIMARY + FALLBACK CHAIN)
+    // ------------------------------------------------------------
+    final canCallGemini = customGen != null || isUsableApiKey(geminiApiKey);
+    if (canCallGemini) {
+      for (final modelName in chain) {
+        totalAttempts++;
+        try {
+          debugPrint(
+              '🚀 Đang gọi Gemini với model: $modelName (temp: $effectiveTemp)');
+          if (customGen != null) {
+            final text = await customGen(
+              modelName,
+              content,
+              effectiveTemp,
+            );
+            if (responseValidator != null && !responseValidator(text ?? '')) {
+              throw const FormatException('INVALID_STRUCTURED_RESPONSE');
+            }
+            _lastModelUsed = modelName;
+            return GenerateContentResponse([
+              Candidate(
+                Content.model([TextPart(text ?? '')]),
+                null,
+                null,
+                null,
+                null,
+              ),
+            ], null);
+          }
+
+          final text = await _callGeminiRestGenerateContent(
+            modelName: modelName,
+            contents: content,
+            temperature: effectiveTemp,
+            responseMimeType: responseMimeType,
+            preferMinimalThinking: preferMinimalThinking,
+            timeout: timeout,
           );
-          if (responseValidator != null && !responseValidator(text ?? '')) {
+          if (responseValidator != null && !responseValidator(text)) {
             throw const FormatException('INVALID_STRUCTURED_RESPONSE');
           }
           _lastModelUsed = modelName;
           return GenerateContentResponse([
             Candidate(
-              Content.model([TextPart(text ?? '')]),
+              Content.model([TextPart(text)]),
               null,
               null,
               null,
               null,
             ),
           ], null);
-        }
-
-        final model = GenerativeModel(
-          model: modelName,
-          apiKey: geminiApiKey,
-          generationConfig: GenerationConfig(
-            temperature: effectiveTemp,
-            responseMimeType: responseMimeType,
-          ),
-        );
-        final response = await model.generateContent(content).timeout(timeout);
-        if (responseValidator != null &&
-            !responseValidator(response.text ?? '')) {
-          throw const FormatException('INVALID_STRUCTURED_RESPONSE');
-        }
-        _lastModelUsed = modelName;
-        return response;
-      } catch (e) {
-        if (_isNetworkError(e)) {
+        } catch (e) {
+          if (_isNetworkError(e)) {
+            debugPrint(
+                '⚠️ Phát hiện lỗi mất mạng khi gọi model "$modelName" — dừng ngay, không thử model dự phòng khác: $e');
+            throw Exception('NO_NETWORK');
+          }
+          if (_isTransientServerBusy(e)) {
+            busyErrorCount++;
+          }
+          lastError = e is Exception ? e : Exception(e.toString());
           debugPrint(
-              '⚠️ Phát hiện lỗi mất mạng khi gọi model "$modelName" — dừng ngay, không thử model dự phòng khác: $e');
-          throw Exception('NO_NETWORK');
+              '⚠️ Model "$modelName" thất bại: $e — thử model dự phòng tiếp theo...');
+          continue;
         }
-        lastError = e is Exception ? e : Exception(e.toString());
-        debugPrint(
-            '⚠️ Model "$modelName" thất bại: $e — thử model dự phòng tiếp theo...');
-        continue;
       }
+    }
+
+    // ------------------------------------------------------------
+    // TẦNG 2A: GROQ CLOUD (MIỄN PHÍ - TỐC ĐỘ LPU SIÊU NHANH)
+    // ------------------------------------------------------------
+    final hasImage = _contentsContainImage(content);
+    final effectiveGroqKey = _groqApiKeyOverride ?? groqApiKey;
+    if (isUsableApiKey(effectiveGroqKey)) {
+      final groqCandidates = <({String model, bool includeImages})>[
+        if (hasImage)
+          for (final m in _groqVisionFallbackModels)
+            (model: m, includeImages: true),
+        if (!hasImage)
+          for (final m in _groqTextFallbackModels)
+            (model: m, includeImages: false)
+        else if (allowTextFallbackOnMultimodal)
+          (model: _groqTextFallbackModels.first, includeImages: false),
+      ];
+
+      final groqResult = await _tryExternalProviderFallback(
+        providerId: 'groq',
+        endpoint: _groqChatCompletionsUri,
+        apiKey: effectiveGroqKey,
+        candidates: groqCandidates,
+        content: content,
+        effectiveTemp: effectiveTemp,
+        responseMimeType: responseMimeType,
+        responseValidator: responseValidator,
+        timeout: const Duration(seconds: 22),
+        onAttemptError: (e, isBusy) {
+          totalAttempts++;
+          if (isBusy) busyErrorCount++;
+          lastError = e is Exception ? e : Exception(e.toString());
+        },
+      );
+      if (groqResult != null) return groqResult;
+    }
+
+    // ------------------------------------------------------------
+    // TẦNG 2B: OPENROUTER (:free MODELS DỰ PHÒNG BỔ SUNG)
+    // ------------------------------------------------------------
+    final effectiveOpenRouterKey =
+        _openRouterApiKeyOverride ?? openRouterApiKey;
+    if (isUsableApiKey(effectiveOpenRouterKey)) {
+      final openRouterCandidates = <({String model, bool includeImages})>[
+        if (hasImage)
+          for (final m in _openRouterVisionFallbackModels)
+            (model: m, includeImages: true),
+        if (!hasImage)
+          for (final m in _openRouterTextFallbackModels)
+            (model: m, includeImages: false)
+        else if (allowTextFallbackOnMultimodal)
+          (model: 'meta-llama/llama-3.3-70b-instruct:free', includeImages: false),
+      ];
+
+      final openRouterResult = await _tryExternalProviderFallback(
+        providerId: 'openrouter',
+        endpoint: _openRouterChatCompletionsUri,
+        apiKey: effectiveOpenRouterKey,
+        candidates: openRouterCandidates,
+        content: content,
+        effectiveTemp: effectiveTemp,
+        responseMimeType: responseMimeType,
+        responseValidator: responseValidator,
+        timeout: const Duration(seconds: 26),
+        extraHeaders: const {
+          'X-Title': 'Finance AI App',
+        },
+        onAttemptError: (e, isBusy) {
+          totalAttempts++;
+          if (isBusy) busyErrorCount++;
+          lastError = e is Exception ? e : Exception(e.toString());
+        },
+      );
+      if (openRouterResult != null) return openRouterResult;
+    }
+
+    if (busyErrorCount == totalAttempts && busyErrorCount > 0) {
+      throw Exception('AI_SERVER_BUSY: ${lastError ?? "Server overloaded"}');
     }
     throw lastError ?? Exception(AppLocalizations.tr('svc_ai_all_failed'));
   }
@@ -289,20 +823,62 @@ class AiService {
     );
     final customGen = _contentGeneratorOverride;
     final customStreamGen = _streamGeneratorOverride;
+    final canStreamGemini = customStreamGen != null ||
+        customGen != null ||
+        isUsableApiKey(geminiApiKey);
 
     try {
-      for (final modelName in chain) {
-        bool emittedInCurrentAttempt = false;
-        try {
-          debugPrint(
-              '🚀 Đang gọi Gemini Stream với model: $modelName (temp: $effectiveTemp)');
-          if (customStreamGen != null) {
-            await for (final text in customStreamGen(
-              modelName,
-              _chatHistory,
-              effectiveTemp,
-            )) {
-              if (text.isNotEmpty) {
+      if (canStreamGemini) {
+        for (final modelName in chain) {
+          bool emittedInCurrentAttempt = false;
+          try {
+            debugPrint(
+                '🚀 Đang gọi Gemini Stream với model: $modelName (temp: $effectiveTemp)');
+            if (customStreamGen != null) {
+              await for (final text in customStreamGen(
+                modelName,
+                _chatHistory,
+                effectiveTemp,
+              )) {
+                if (text.isNotEmpty) {
+                  emittedInCurrentAttempt = true;
+                  accumulatedText.write(text);
+                  yield text;
+                }
+              }
+              _lastModelUsed = modelName;
+              streamSucceeded = true;
+              break;
+            }
+
+            if (customGen != null) {
+              final text = await customGen(
+                modelName,
+                _chatHistory,
+                effectiveTemp,
+              );
+              _lastModelUsed = modelName;
+              if (text != null && text.isNotEmpty) {
+                emittedInCurrentAttempt = true;
+                accumulatedText.write(text);
+                yield text;
+              }
+              streamSucceeded = true;
+              break;
+            }
+
+            final model = GenerativeModel(
+              model: modelName,
+              apiKey: geminiApiKey,
+              generationConfig: GenerationConfig(temperature: effectiveTemp),
+            );
+            final stream = model
+                .generateContentStream(_chatHistory)
+                .timeout(const Duration(seconds: 25));
+
+            await for (final chunk in stream) {
+              final text = chunk.text;
+              if (text != null && text.isNotEmpty) {
                 emittedInCurrentAttempt = true;
                 accumulatedText.write(text);
                 yield text;
@@ -311,58 +887,21 @@ class AiService {
             _lastModelUsed = modelName;
             streamSucceeded = true;
             break;
-          }
-
-          if (customGen != null) {
-            final text = await customGen(
-              modelName,
-              _chatHistory,
-              effectiveTemp,
-            );
-            _lastModelUsed = modelName;
-            if (text != null && text.isNotEmpty) {
-              emittedInCurrentAttempt = true;
-              accumulatedText.write(text);
-              yield text;
+          } catch (e) {
+            if (_isNetworkError(e)) {
+              debugPrint(
+                  '⚠️ Phát hiện lỗi mất mạng khi gọi stream model "$modelName": $e');
+              _rollbackLastUserTurn(userQuestion);
+              throw Exception('NO_NETWORK');
             }
-            streamSucceeded = true;
-            break;
-          }
-
-          final model = GenerativeModel(
-            model: modelName,
-            apiKey: geminiApiKey,
-            generationConfig: GenerationConfig(temperature: effectiveTemp),
-          );
-          final stream = model
-              .generateContentStream(_chatHistory)
-              .timeout(const Duration(seconds: 25));
-
-          await for (final chunk in stream) {
-            final text = chunk.text;
-            if (text != null && text.isNotEmpty) {
-              emittedInCurrentAttempt = true;
-              accumulatedText.write(text);
-              yield text;
-            }
-          }
-          _lastModelUsed = modelName;
-          streamSucceeded = true;
-          break;
-        } catch (e) {
-          if (_isNetworkError(e)) {
+            lastError = e is Exception ? e : Exception(e.toString());
             debugPrint(
-                '⚠️ Phát hiện lỗi mất mạng khi gọi stream model "$modelName": $e');
-            _rollbackLastUserTurn(userQuestion);
-            throw Exception('NO_NETWORK');
-          }
-          lastError = e is Exception ? e : Exception(e.toString());
-          debugPrint(
-              '⚠️ Model Stream "$modelName" thất bại: $e — thử fallback tiếp theo...');
-          accumulatedText.clear();
-          if (emittedInCurrentAttempt) {
-            // Báo UI reset sạch buffer trước khi model dự phòng bắt đầu phát lại từ đầu
-            onStreamReset?.call();
+                '⚠️ Model Stream "$modelName" thất bại: $e — thử fallback tiếp theo...');
+            accumulatedText.clear();
+            if (emittedInCurrentAttempt) {
+              // Báo UI reset sạch buffer trước khi model dự phòng bắt đầu phát lại từ đầu
+              onStreamReset?.call();
+            }
           }
         }
       }
@@ -416,40 +955,181 @@ class AiService {
     }
   }
 
-  /// AI 7: OCR trích xuất thông tin hoá đơn
-  /// Kiến trúc: Kết hợp ML Kit (on-device OCR) + Ảnh gốc + Gemini Multimodal
-  /// để vừa đọc chính xác bảng mặt hàng nhiều dòng (Tên món, SL, Đơn giá, Thành tiền),
-  /// vừa suy luận/khôi phục ngữ cảnh khi chữ bị mờ hoặc mất dấu.
-  Future<ReceiptInfo?> extractReceiptInfo(Uint8List imageBytes) async {
+  /// Nhận diện định dạng MIME thực tế từ magic bytes của ảnh
+  static String _detectImageMimeType(Uint8List bytes) {
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return 'image/png';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'image/webp';
+    }
+    return 'image/jpeg';
+  }
+
+  /// Sắp xếp các dòng text của ML Kit theo hàng ngang (tọa độ Y) và từ trái sang phải (tọa độ X)
+  /// để giữ nguyên cấu trúc bảng (Tên món | SL | Đơn giá | Thành tiền) thay vì bị vỡ cột.
+  static String _formatMlKitLayoutRows(RecognizedText recognizedText) {
+    final allLines = <TextLine>[
+      for (final block in recognizedText.blocks) ...block.lines,
+    ];
+    if (allLines.isEmpty) return recognizedText.text;
+
+    allLines.sort(
+      (a, b) => a.boundingBox.center.dy.compareTo(b.boundingBox.center.dy),
+    );
+
+    final rows = <List<TextLine>>[];
+    for (final line in allLines) {
+      final box = line.boundingBox;
+      final centerY = box.center.dy;
+      final lineHeight = box.height > 0 ? box.height : 16.0;
+
+      if (rows.isEmpty) {
+        rows.add([line]);
+        continue;
+      }
+
+      final lastRow = rows.last;
+      final avgY = lastRow
+              .map((l) => l.boundingBox.center.dy)
+              .reduce((a, b) => a + b) /
+          lastRow.length;
+      final avgH = lastRow
+              .map((l) => l.boundingBox.height > 0 ? l.boundingBox.height : 16.0)
+              .reduce((a, b) => a + b) /
+          lastRow.length;
+      final threshold = (avgH > lineHeight ? avgH : lineHeight) * 0.55;
+
+      if ((centerY - avgY).abs() <= threshold) {
+        lastRow.add(line);
+      } else {
+        rows.add([line]);
+      }
+    }
+
+    final buffer = StringBuffer();
+    for (final row in rows) {
+      row.sort((a, b) => a.boundingBox.left.compareTo(b.boundingBox.left));
+      final rowText = row
+          .map((l) => l.text.trim())
+          .where((t) => t.isNotEmpty)
+          .join(' | ');
+      if (rowText.isNotEmpty) {
+        buffer.writeln(rowText);
+      }
+    }
+    final formatted = buffer.toString().trim();
+    return formatted.isNotEmpty ? formatted : recognizedText.text;
+  }
+
+  /// Kiểm duyệt JSON trả về từ OCR có đúng cấu trúc cơ bản hay không
+  bool _isValidReceiptJson(String rawText) {
     try {
-      // Bước 1: Thử nhận diện text on-device bằng ML Kit để làm dữ liệu tham chiếu
-      final rawText = await _recognizeTextOnDevice(imageBytes);
+      final cleaned = _stripMarkdownCodeFence(rawText);
+      if (cleaned.isEmpty) return false;
+      final decoded = jsonDecode(cleaned);
+      if (decoded is! Map) return false;
+      final total = ReceiptInfo.parseAmountValue(decoded['total']);
+      final items = decoded['items'];
+      final merchant = (decoded['merchant'] ?? '').toString().trim();
+      final transferContent =
+          (decoded['transferContent'] ?? decoded['transfer_content'] ?? '')
+              .toString()
+              .trim();
+      return total > 0 ||
+          (items is List && items.isNotEmpty) ||
+          merchant.isNotEmpty ||
+          transferContent.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  List<String> _buildOcrModelChain() {
+    if (_contentGeneratorOverride != null || _runtimeConfigOverride != null) {
+      return effectiveModelChain;
+    }
+    return const [
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-3-flash-preview',
+      'gemini-flash-latest',
+    ];
+  }
+
+  /// AI 7: OCR trích xuất thông tin hoá đơn
+  /// Kiến trúc dự phòng 3 tầng:
+  /// - Tầng 1: ML Kit (on-device OCR sắp theo dòng) + Ảnh gốc + Gemini Multimodal (`thinkingLevel: LOW`)
+  /// - Tầng 2: Groq Cloud (Llama 4 Vision / Llama 3.3 70B) & OpenRouter Free Models khi Gemini quá tải
+  /// - Tầng 3: Trích xuất cục bộ trực tiếp từ văn bản ML Kit (`ReceiptInfo.fromRawOcrTextFallback`) khi mất mạng / mọi server AI bận
+  Future<ReceiptInfo?> extractReceiptInfo(
+    Uint8List imageBytes, {
+    List<String>? availableCategories,
+    DateTime? referenceDate,
+  }) async {
+    String? rawText;
+    try {
+      // Bước 1: Thử nhận diện text on-device bằng ML Kit (sắp xếp theo dòng) để làm dữ liệu tham chiếu & dự phòng tầng 3
+      rawText = await _recognizeTextOnDevice(imageBytes);
 
       final hasRawText = rawText != null && rawText.trim().isNotEmpty;
       final prompt = AiPromptBuilder.buildReceiptExtractionPrompt(
         ocrText: rawText,
         runtimeConfig: effectiveRuntimeConfig,
+        availableCategories: availableCategories,
+        referenceDate: referenceDate,
       );
+      final mimeType = _detectImageMimeType(imageBytes);
+      final ocrModels = _buildOcrModelChain();
 
       GenerateContentResponse response;
       try {
         debugPrint(
-            '🔧 Gửi kết hợp ảnh hóa đơn + ML Kit OCR reference (${hasRawText ? "có rawText" : "không có rawText"}) cho Gemini');
+            '🔧 Gửi kết hợp ảnh hóa đơn ($mimeType) + ML Kit OCR reference (${hasRawText ? "có rawText" : "không có rawText"}) cho AI');
         final content = Content.multi([
           TextPart(prompt),
-          DataPart('image/jpeg', imageBytes),
+          DataPart(mimeType, imageBytes),
         ]);
-        response =
-            await _generateWithFallback([content], temperatureOverride: 0.1);
+        response = await _generateWithFallback(
+          [content],
+          temperatureOverride: 0.1,
+          responseMimeType: 'application/json',
+          responseValidator: _isValidReceiptJson,
+          timeout: const Duration(seconds: 32),
+          modelChainOverride: ocrModels,
+          preferMinimalThinking: false,
+          allowTextFallbackOnMultimodal: hasRawText,
+        );
       } catch (multimodalError) {
-        if (hasRawText &&
-            !_isNetworkError(multimodalError) &&
-            !isNoNetworkException(multimodalError)) {
+        if (_isNetworkError(multimodalError) ||
+            isNoNetworkException(multimodalError) ||
+            isServerBusyException(multimodalError)) {
+          rethrow;
+        }
+        if (hasRawText) {
           debugPrint(
               '🔧 Multimodal gặp lỗi, fallback sang gửi rawText từ ML Kit: $multimodalError');
           response = await _generateWithFallback(
             [Content.text(prompt)],
             temperatureOverride: 0.1,
+            responseMimeType: 'application/json',
+            responseValidator: _isValidReceiptJson,
+            timeout: const Duration(seconds: 22),
+            modelChainOverride: ocrModels,
+            preferMinimalThinking: true,
           );
         } else {
           rethrow;
@@ -462,7 +1142,19 @@ class AiService {
       return ReceiptInfo.fromJson(data, rawText: rawText);
     } catch (e) {
       debugPrint('OCR Receipt extraction error: $e');
-      if (_isNetworkError(e) || isNoNetworkException(e)) {
+      // TẦNG 3: Nếu Cloud AI quá tải / mất mạng nhưng ML Kit trên máy đã đọc được chữ, tự bóc tách offline
+      if (rawText != null && rawText.trim().isNotEmpty) {
+        final localFallback = ReceiptInfo.fromRawOcrTextFallback(rawText);
+        if (localFallback != null) {
+          _lastModelUsed = 'mlkit-local-fallback';
+          debugPrint(
+              '✅ Đã kích hoạt Tầng 3 (Offline ML Kit Fallback): total=${localFallback.total}, items=${localFallback.items?.length ?? 0}');
+          return localFallback;
+        }
+      }
+      if (_isNetworkError(e) ||
+          isNoNetworkException(e) ||
+          isServerBusyException(e)) {
         rethrow;
       }
       return null;
@@ -470,8 +1162,12 @@ class AiService {
   }
 
   /// Nhận diện text on-device bằng Google ML Kit Text Recognition.
-  /// Trả về raw text hoặc null nếu không nhận diện được / lỗi.
+  /// Trả về raw text đã sắp xếp theo hàng ngang hoặc null nếu không nhận diện được / lỗi.
   Future<String?> _recognizeTextOnDevice(Uint8List imageBytes) async {
+    final ocrOverride = _onDeviceOcrOverride;
+    if (ocrOverride != null) {
+      return ocrOverride(imageBytes);
+    }
     // ML Kit on-device không hỗ trợ Flutter Web
     if (kIsWeb) {
       debugPrint(
@@ -479,13 +1175,14 @@ class AiService {
       return null;
     }
 
-    final textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
+    TextRecognizer? textRecognizer;
     File? tempFile;
     try {
       // Lưu tạm file vì InputImage.fromBytes yêu cầu metadata (size, rotation)
       // mà không phải lúc nào cũng có sẵn từ Uint8List thuần túy.
       // InputImage.fromFilePath là cách ổn định nhất trên cả Android/iOS.
       final tempDir = await getTemporaryDirectory();
+      textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
       tempFile = File(
           '${tempDir.path}/receipt_ocr_${DateTime.now().millisecondsSinceEpoch}.jpg');
       await tempFile.writeAsBytes(imageBytes);
@@ -497,18 +1194,23 @@ class AiService {
           '🔧 ML Kit nhận diện được ${recognizedText.blocks.length} block(s), '
           'tổng ${recognizedText.text.length} ký tự');
 
-      return recognizedText.text.isEmpty ? null : recognizedText.text;
+      if (recognizedText.text.isEmpty) return null;
+      return _formatMlKitLayoutRows(recognizedText);
     } catch (e) {
       debugPrint(
           '⚠️ ML Kit TextRecognizer lỗi, sẽ fallback sang gửi ảnh cho Gemini: $e');
       return null;
     } finally {
       // Dọn file tạm
-      if (tempFile != null && await tempFile.exists()) {
-        await tempFile.delete();
-      }
-      // Luôn close để giải phóng tài nguyên native
-      textRecognizer.close();
+      try {
+        if (tempFile != null && await tempFile.exists()) {
+          await tempFile.delete();
+        }
+      } catch (_) {}
+      // Luôn close để giải phóng tài nguyên native (bọc try/catch an toàn khi chạy test không có plugin)
+      try {
+        await textRecognizer?.close();
+      } catch (_) {}
     }
   }
 
@@ -559,7 +1261,8 @@ class AiService {
       await _generateWithFallback(
         [Content.text(prompt)],
         responseMimeType: 'application/json',
-        timeout: const Duration(seconds: 22),
+        timeout: const Duration(seconds: 28),
+        preferMinimalThinking: true,
         responseValidator: (rawText) {
           parsedResult = parseAndValidateStructuredInsight(
             rawText: rawText,

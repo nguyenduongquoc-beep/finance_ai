@@ -87,21 +87,22 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
     final user = FirebaseAuth.instance.currentUser;
     final uid = user?.uid ?? '';
 
+    final isDark = context.isDarkMode;
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: context.appBackground,
       appBar: AppBar(
         title: Text(context.tr('goal_mgmt_title')),
         elevation: 0,
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 3,
+        backgroundColor: context.appAccent,
+        foregroundColor: isDark ? AppColors.darkBackground : Colors.white,
+        elevation: isDark ? 0 : 3,
         onPressed: () => _showGoalSheet(context, _firestoreService, uid),
         icon: const Icon(Icons.add_rounded),
         label: Text(context.tr('goal_mgmt_add_fab'),
-            style: const TextStyle(fontWeight: FontWeight.w600)),
+            style: const TextStyle(fontWeight: FontWeight.w700)),
       ),
       body: Builder(
         builder: (context) {
@@ -112,8 +113,8 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.account_circle_outlined,
-                        size: 54, color: AppColors.primary),
+                    Icon(Icons.account_circle_outlined,
+                        size: 54, color: context.appAccent),
                     const SizedBox(height: 14),
                     Text(
                       context.tr('goal_mgmt_unauth_title'),
@@ -155,9 +156,9 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                   }
                   if (!snap.hasData &&
                       snap.connectionState == ConnectionState.waiting) {
-                    return const Center(
+                    return Center(
                         child: CircularProgressIndicator(
-                            color: AppColors.primary));
+                            color: context.appAccent));
                   }
                   final goals = snap.data ?? [];
                   if (goals.isEmpty) {
@@ -206,8 +207,16 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 10, vertical: 4),
                                 decoration: BoxDecoration(
-                                  color: AppColors.incomeBackground,
+                                  color: context.appIncome.withValues(
+                                    alpha: context.isDarkMode ? 0.16 : 0.12,
+                                  ),
                                   borderRadius: BorderRadius.circular(12),
+                                  border: context.isDarkMode
+                                      ? Border.all(
+                                          color: context.appIncome
+                                              .withValues(alpha: 0.38),
+                                        )
+                                      : null,
                                 ),
                                 child: FittedBox(
                                   fit: BoxFit.scaleDown,
@@ -215,10 +224,10 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                                     context.tr('goal_mgmt_completed_badge',
                                         params: {'count': '$completedCount'}),
                                     maxLines: 1,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w700,
-                                      color: AppColors.income,
+                                      color: context.appIncome,
                                     ),
                                   ),
                                 ),
@@ -256,121 +265,195 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
     required int totalGoals,
     required int completedGoals,
   }) {
+    final isDark = context.isDarkMode;
     final ratio =
         totalTarget <= 0 ? 0.0 : (totalSaved / totalTarget).clamp(0.0, 1.0);
     final percentInt = (ratio * 100).round();
     final remaining = (totalTarget - totalSaved).clamp(0.0, double.infinity);
 
     return Container(
-      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF1F6F8B), Color(0xFF134A5D)],
+          colors: isDark
+              ? const [
+                  Color(0xFF0A3A4A),
+                  Color(0xFF0E1D3B),
+                  Color(0xFF19153A),
+                ]
+              : const [Color(0xFF1F6F8B), Color(0xFF134A5D)],
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.25),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: isDark
+            ? Border.all(
+                color: AppColors.emeraldBright.withValues(alpha: 0.36),
+                width: 1.15,
+              )
+            : null,
+        boxShadow: isDark
+            ? AppColors.heroShadow(isDark: true)
+            : [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.25),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ],
       ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -40,
-            top: -40,
-            child: Container(
-              width: 130,
-              height: 130,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.08),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: Stack(
+          children: [
+            Positioned(
+              right: -40,
+              top: -40,
+              child: IgnorePointer(
+                child: Container(
+                  width: 140,
+                  height: 140,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: isDark
+                        ? RadialGradient(
+                            colors: [
+                              AppColors.emeraldBright.withValues(alpha: 0.22),
+                              Colors.transparent,
+                            ],
+                          )
+                        : null,
+                    color: isDark ? null : Colors.white.withValues(alpha: 0.08),
+                  ),
+                ),
               ),
             ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.savings_rounded,
-                              color: Colors.white, size: 18),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            context.tr('goal_mgmt_hero_total_saved'),
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.white.withValues(alpha: 0.88),
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            if (isDark)
+              Positioned(
+                left: -30,
+                bottom: -44,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 130,
+                    height: 130,
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      context.tr('goal_mgmt_hero_count',
-                          params: {'count': '$totalGoals'}),
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          AppColors.violetGlow.withValues(alpha: 0.20),
+                          Colors.transparent,
+                        ],
                       ),
                     ),
                   ),
-                ],
+                ),
               ),
-              const SizedBox(height: 12),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  AppFormatters.compactCurrency(totalSaved, unit: '₫'),
-                  style: const TextStyle(
-                    fontSize: 32,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    letterSpacing: -0.6,
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? AppColors.emeraldBright
+                                        .withValues(alpha: 0.16)
+                                    : Colors.white.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(10),
+                                border: isDark
+                                    ? Border.all(
+                                        color: AppColors.emeraldBright
+                                            .withValues(alpha: 0.36),
+                                      )
+                                    : null,
+                              ),
+                              child: Icon(
+                                Icons.savings_rounded,
+                                color: isDark
+                                    ? AppColors.emeraldBright
+                                    : Colors.white,
+                                size: 18,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                context.tr('goal_mgmt_hero_total_saved'),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? AppColors.darkBackground.withValues(alpha: 0.45)
+                              : Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(20),
+                          border: isDark
+                              ? Border.all(
+                                  color: AppColors.emeraldBright
+                                      .withValues(alpha: 0.34),
+                                )
+                              : null,
+                        ),
+                        child: Text(
+                          context.tr('goal_mgmt_hero_count',
+                              params: {'count': '$totalGoals'}),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              // Progress Bar
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: ratio,
-                  minHeight: 8,
-                  backgroundColor: Colors.white.withValues(alpha: 0.2),
-                  valueColor:
-                      const AlwaysStoppedAnimation<Color>(Color(0xFF56D69B)),
-                ),
-              ),
+                  const SizedBox(height: 12),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      AppFormatters.compactCurrency(totalSaved, unit: '₫'),
+                      style: const TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: -0.6,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  // Progress Bar
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: ratio,
+                      minHeight: 8,
+                      backgroundColor:
+                          Colors.white.withValues(alpha: isDark ? 0.14 : 0.2),
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        isDark
+                            ? AppColors.emeraldBright
+                            : const Color(0xFF56D69B),
+                      ),
+                    ),
+                  ),
               const SizedBox(height: 10),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -408,13 +491,16 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
               ),
             ],
           ),
-        ],
-      ),
-    );
+        ),
+      ],
+    ),
+  ),
+);
   }
 
   Widget _buildEmptyState(
       BuildContext context, FirestoreService fs, String uid) {
+    final isDark = context.isDarkMode;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -427,13 +513,28 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                 width: 76,
                 height: 76,
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.12),
+                  color:
+                      context.appAccent.withValues(alpha: isDark ? 0.14 : 0.12),
                   shape: BoxShape.circle,
+                  border: isDark
+                      ? Border.all(
+                          color: context.appAccent.withValues(alpha: 0.36),
+                          width: 1.2,
+                        )
+                      : null,
+                  boxShadow: isDark
+                      ? [
+                          BoxShadow(
+                            color: context.appAccent.withValues(alpha: 0.18),
+                            blurRadius: 22,
+                          ),
+                        ]
+                      : null,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.savings_outlined,
                   size: 38,
-                  color: AppColors.primary,
+                  color: context.appAccent,
                 ),
               ),
               const SizedBox(height: 18),
@@ -461,10 +562,15 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                 child: ElevatedButton.icon(
                   onPressed: () => _showGoalSheet(context, fs, uid),
                   icon: const Icon(Icons.add_rounded),
-                  label: Text(context.tr('goal_mgmt_empty_btn')),
+                  label: Text(
+                    context.tr('goal_mgmt_empty_btn'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
+                    backgroundColor: context.appAccent,
+                    foregroundColor:
+                        isDark ? AppColors.darkBackground : Colors.white,
+                    elevation: isDark ? 0 : null,
                   ),
                 ),
               ),
@@ -495,9 +601,13 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: context.appCard,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      backgroundColor:
+          context.isDarkMode ? AppColors.darkSurface : context.appCard,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        side: context.isDarkMode
+            ? BorderSide(color: Colors.white.withValues(alpha: 0.12))
+            : BorderSide.none,
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
@@ -569,7 +679,9 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: context.appBorder,
+                        color: context.isDarkMode
+                            ? Colors.white.withValues(alpha: 0.22)
+                            : context.appBorder,
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -581,11 +693,17 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                         width: 46,
                         height: 46,
                         decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.12),
+                          color: context.appAccent.withValues(
+                              alpha: context.isDarkMode ? 0.16 : 0.12),
                           borderRadius: BorderRadius.circular(14),
+                          border: context.isDarkMode
+                              ? Border.all(
+                                  color:
+                                      context.appAccent.withValues(alpha: 0.4))
+                              : null,
                         ),
-                        child: const Icon(Icons.flag_rounded,
-                            color: AppColors.primary, size: 24),
+                        child: Icon(Icons.flag_rounded,
+                            color: context.appAccent, size: 24),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -743,6 +861,7 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                               Expanded(
                                 child: Builder(
                                   builder: (_) {
+                                    final isDark = context.isDarkMode;
                                     final m = monthOptions[i];
                                     final isSelected = selectedMonths == m;
                                     final label = (m < 12 || m % 12 != 0)
@@ -752,7 +871,7 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                                             params: {'count': '${m ~/ 12}'});
                                     return Material(
                                       color: isSelected
-                                          ? AppColors.primary
+                                          ? context.appAccent
                                           : context.appInputFill,
                                       borderRadius: BorderRadius.circular(10),
                                       child: InkWell(
@@ -769,8 +888,11 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                                                 BorderRadius.circular(10),
                                             border: Border.all(
                                               color: isSelected
-                                                  ? AppColors.primary
-                                                  : context.appBorder,
+                                                  ? context.appAccent
+                                                  : (isDark
+                                                      ? Colors.white.withValues(
+                                                          alpha: 0.14)
+                                                      : context.appBorder),
                                             ),
                                           ),
                                           child: FittedBox(
@@ -780,9 +902,12 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                                               maxLines: 1,
                                               style: TextStyle(
                                                 fontSize: 13,
-                                                fontWeight: FontWeight.w600,
+                                                fontWeight: FontWeight.w700,
                                                 color: isSelected
-                                                    ? Colors.white
+                                                    ? (isDark
+                                                        ? AppColors
+                                                            .darkBackground
+                                                        : Colors.white)
                                                     : context.appTextPrimary,
                                               ),
                                             ),
@@ -813,8 +938,8 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                                 decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
-                                    color: AppColors.primary
-                                        .withValues(alpha: 0.35),
+                                    color: context.appAccent
+                                        .withValues(alpha: 0.38),
                                   ),
                                 ),
                                 child: Column(
@@ -826,14 +951,16 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                                           width: 40,
                                           height: 40,
                                           decoration: BoxDecoration(
-                                            color: AppColors.primary
-                                                .withValues(alpha: 0.12),
+                                            color: context.appAccent.withValues(
+                                                alpha: context.isDarkMode
+                                                    ? 0.16
+                                                    : 0.12),
                                             borderRadius:
                                                 BorderRadius.circular(11),
                                           ),
-                                          child: const Icon(
+                                          child: Icon(
                                             Icons.calendar_month_rounded,
-                                            color: AppColors.primary,
+                                            color: context.appAccent,
                                             size: 20,
                                           ),
                                         ),
@@ -866,10 +993,10 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                                                     'duration': summaryDuration,
                                                   },
                                                 ),
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                   fontSize: 12,
                                                   fontWeight: FontWeight.w600,
-                                                  color: AppColors.primary,
+                                                  color: context.appAccent,
                                                 ),
                                               ),
                                             ],
@@ -880,8 +1007,10 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                                           padding: const EdgeInsets.symmetric(
                                               horizontal: 10, vertical: 6),
                                           decoration: BoxDecoration(
-                                            color: AppColors.primary
-                                                .withValues(alpha: 0.1),
+                                            color: context.appAccent.withValues(
+                                                alpha: context.isDarkMode
+                                                    ? 0.16
+                                                    : 0.10),
                                             borderRadius:
                                                 BorderRadius.circular(20),
                                           ),
@@ -891,17 +1020,17 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                                               Text(
                                                 ctx.tr(
                                                     'goal_mgmt_dur_pick_date_btn'),
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                   fontSize: 12,
                                                   fontWeight: FontWeight.w600,
-                                                  color: AppColors.primary,
+                                                  color: context.appAccent,
                                                 ),
                                               ),
                                               const SizedBox(width: 2),
-                                              const Icon(
+                                              Icon(
                                                 Icons.chevron_right_rounded,
                                                 size: 16,
-                                                color: AppColors.primary,
+                                                color: context.appAccent,
                                               ),
                                             ],
                                           ),
@@ -912,16 +1041,16 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                                       const SizedBox(height: 8),
                                       Divider(
                                         height: 1,
-                                        color: AppColors.primary
-                                            .withValues(alpha: 0.15),
+                                        color: context.appAccent
+                                            .withValues(alpha: 0.18),
                                       ),
                                       const SizedBox(height: 7),
                                       Row(
                                         children: [
-                                          const Icon(
+                                          Icon(
                                             Icons.savings_outlined,
                                             size: 14,
-                                            color: AppColors.primary,
+                                            color: context.appAccent,
                                           ),
                                           const SizedBox(width: 6),
                                           Expanded(
@@ -938,10 +1067,10 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                                                           unit: '₫'),
                                                 },
                                               ),
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontSize: 11.5,
                                                 fontWeight: FontWeight.w600,
-                                                color: AppColors.primary,
+                                                color: context.appAccent,
                                               ),
                                             ),
                                           ),
@@ -972,7 +1101,15 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                                 isSaving ? null : () => Navigator.pop(ctx),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: context.appTextPrimary,
-                              side: BorderSide(color: context.appBorder),
+                              backgroundColor: context.isDarkMode
+                                  ? AppColors.darkInputFill
+                                      .withValues(alpha: 0.65)
+                                  : null,
+                              side: BorderSide(
+                                color: context.isDarkMode
+                                    ? Colors.white.withValues(alpha: 0.18)
+                                    : context.appBorder,
+                              ),
                             ),
                             child: Text(ctx.tr('common_cancel'),
                                 style: const TextStyle(
@@ -985,30 +1122,39 @@ class _SavingGoalScreenState extends State<SavingGoalScreen> {
                         flex: 2,
                         child: SizedBox(
                           height: 50,
-                          child: ElevatedButton(
-                            onPressed: isSaving ? null : submit,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primary,
-                              foregroundColor: Colors.white,
-                            ),
-                            child: isSaving
-                                ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                          Colors.white),
-                                    ),
-                                  )
-                                : Text(
-                                    goal == null
-                                        ? ctx.tr('goal_mgmt_create_btn')
-                                        : ctx.tr('cat_mgmt_save_changes'),
-                                    style: const TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w600),
-                                  ),
+                          child: Builder(
+                            builder: (context) {
+                              final isDark = context.isDarkMode;
+                              final fg = isDark
+                                  ? AppColors.darkBackground
+                                  : Colors.white;
+                              return ElevatedButton(
+                                onPressed: isSaving ? null : submit,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: context.appAccent,
+                                  foregroundColor: fg,
+                                  elevation: isDark ? 0 : null,
+                                ),
+                                child: isSaving
+                                    ? SizedBox(
+                                        width: 22,
+                                        height: 22,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(fg),
+                                        ),
+                                      )
+                                    : Text(
+                                        goal == null
+                                            ? ctx.tr('goal_mgmt_create_btn')
+                                            : ctx.tr('cat_mgmt_save_changes'),
+                                        style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                              );
+                            },
                           ),
                         ),
                       ),
@@ -1154,6 +1300,15 @@ class _GoalCardState extends State<_GoalCard> {
   }
 
   Future<void> _confirmDeleteGoal() async {
+    if (widget.goal.savedAmount > 0) {
+      AppSnackbar.show(
+        context,
+        context.tr('svc_fs_goal_del_has_balance'),
+        isWarning: true,
+      );
+      return;
+    }
+
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1168,7 +1323,7 @@ class _GoalCardState extends State<_GoalCard> {
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(ctx.tr('common_delete'),
-                style: const TextStyle(color: AppColors.expense)),
+                style: TextStyle(color: ctx.appExpense)),
           ),
         ],
       ),
@@ -1182,8 +1337,12 @@ class _GoalCardState extends State<_GoalCard> {
         }
       } catch (e) {
         if (mounted) {
-          AppSnackbar.show(context, context.tr('goal_mgmt_del_err'),
-              isError: true);
+          final cleanMsg = e.toString().replaceFirst('Exception: ', '').trim();
+          AppSnackbar.show(
+            context,
+            cleanMsg.isNotEmpty ? cleanMsg : context.tr('goal_mgmt_del_err'),
+            isError: true,
+          );
         }
       }
     }
@@ -1220,9 +1379,13 @@ class _GoalCardState extends State<_GoalCard> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: context.appCard,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      backgroundColor:
+          context.isDarkMode ? AppColors.darkSurface : context.appCard,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        side: context.isDarkMode
+            ? BorderSide(color: Colors.white.withValues(alpha: 0.12))
+            : BorderSide.none,
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
@@ -1391,13 +1554,19 @@ class _GoalCardState extends State<_GoalCard> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.08),
+                        color: context.appAccent.withValues(
+                            alpha: context.isDarkMode ? 0.14 : 0.08),
                         borderRadius: BorderRadius.circular(10),
+                        border: context.isDarkMode
+                            ? Border.all(
+                                color:
+                                    context.appAccent.withValues(alpha: 0.30))
+                            : null,
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.info_outline_rounded,
-                              size: 16, color: AppColors.primary),
+                          Icon(Icons.info_outline_rounded,
+                              size: 16, color: context.appAccent),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -1493,9 +1662,13 @@ class _GoalCardState extends State<_GoalCard> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: context.appCard,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      backgroundColor:
+          context.isDarkMode ? AppColors.darkSurface : context.appCard,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        side: context.isDarkMode
+            ? BorderSide(color: Colors.white.withValues(alpha: 0.12))
+            : BorderSide.none,
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
@@ -1698,14 +1871,18 @@ class _GoalCardState extends State<_GoalCard> {
                       decoration: BoxDecoration(
                         color: context.appInputFill,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: context.appBorder),
+                        border: Border.all(
+                          color: context.isDarkMode
+                              ? context.appAccent.withValues(alpha: 0.35)
+                              : context.appBorder,
+                        ),
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.account_balance_wallet_outlined,
                             size: 20,
-                            color: AppColors.primary,
+                            color: context.appAccent,
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -1734,10 +1911,10 @@ class _GoalCardState extends State<_GoalCard> {
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.primary,
+                                    color: context.appAccent,
                                   ),
                                 ),
                               ],
@@ -1750,7 +1927,8 @@ class _GoalCardState extends State<_GoalCard> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 4),
                               decoration: BoxDecoration(
-                                color: AppColors.primary.withValues(alpha: 0.1),
+                                color: context.appAccent.withValues(
+                                    alpha: context.isDarkMode ? 0.16 : 0.10),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: FittedBox(
@@ -1761,17 +1939,17 @@ class _GoalCardState extends State<_GoalCard> {
                                     Text(
                                       context.tr('goal_mgmt_wdr_change_btn'),
                                       maxLines: 1,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w600,
-                                        color: AppColors.primary,
+                                        color: context.appAccent,
                                       ),
                                     ),
                                     const SizedBox(width: 2),
-                                    const Icon(
+                                    Icon(
                                       Icons.keyboard_arrow_down_rounded,
                                       size: 18,
-                                      color: AppColors.primary,
+                                      color: context.appAccent,
                                     ),
                                   ],
                                 ),
@@ -1874,43 +2052,43 @@ class _GoalCardState extends State<_GoalCard> {
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 alignment: Alignment.centerRight,
-                                child: Text(
-                                  AppFormatters.currency(maxWithdrawable),
-                                  maxLines: 1,
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.primary,
+                                  child: Text(
+                                    AppFormatters.currency(maxWithdrawable),
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: context.appAccent,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Divider(height: 1),
-                        ),
-                        Row(
-                          children: [
-                            const Icon(Icons.lock_outline_rounded,
-                                size: 15, color: AppColors.primary),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                context.tr(
-                                  'goal_mgmt_wdr_refund_note',
-                                  params: {'wallet': resolvedWalletName},
-                                ),
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.primary,
+                            ],
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: Divider(height: 1),
+                          ),
+                          Row(
+                            children: [
+                              Icon(Icons.lock_outline_rounded,
+                                  size: 15, color: context.appAccent),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  context.tr(
+                                    'goal_mgmt_wdr_refund_note',
+                                    params: {'wallet': resolvedWalletName},
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: context.appAccent,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
+                            ],
+                          ),
                       ],
                     ),
                   ),
@@ -1960,10 +2138,10 @@ class _GoalCardState extends State<_GoalCard> {
                                   },
                                 ),
                                 maxLines: 1,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.primary,
+                                  color: context.appAccent,
                                 ),
                               ),
                             ),
@@ -2012,7 +2190,7 @@ class _GoalCardState extends State<_GoalCard> {
                       params: {'wallet': resolvedWalletName},
                     ),
                     icon: Icons.undo_rounded,
-                    backgroundColor: AppColors.expense,
+                    backgroundColor: context.appExpense,
                     isLoading: isSubmitting,
                     onPressed: submit,
                   ),
@@ -2038,11 +2216,16 @@ class _GoalCardState extends State<_GoalCard> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: context.appCard,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      backgroundColor:
+          context.isDarkMode ? AppColors.darkSurface : context.appCard,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        side: context.isDarkMode
+            ? BorderSide(color: Colors.white.withValues(alpha: 0.12))
+            : BorderSide.none,
       ),
       builder: (pickerCtx) {
+        final isDark = pickerCtx.isDarkMode;
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
@@ -2055,7 +2238,9 @@ class _GoalCardState extends State<_GoalCard> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: pickerCtx.appBorder,
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.22)
+                          : pickerCtx.appBorder,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -2123,14 +2308,17 @@ class _GoalCardState extends State<_GoalCard> {
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
                                   color: isSelected
-                                      ? AppColors.primary
-                                          .withValues(alpha: 0.08)
+                                      ? pickerCtx.appAccent
+                                          .withValues(alpha: isDark ? 0.14 : 0.08)
                                       : pickerCtx.appInputFill,
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
                                     color: isSelected
-                                        ? AppColors.primary
-                                        : pickerCtx.appBorder,
+                                        ? pickerCtx.appAccent
+                                        : (isDark
+                                            ? Colors.white
+                                                .withValues(alpha: 0.12)
+                                            : pickerCtx.appBorder),
                                     width: isSelected ? 1.5 : 1.0,
                                   ),
                                 ),
@@ -2141,8 +2329,8 @@ class _GoalCardState extends State<_GoalCard> {
                                       height: 42,
                                       decoration: BoxDecoration(
                                         color: isSelected
-                                            ? AppColors.primary
-                                                .withValues(alpha: 0.16)
+                                            ? pickerCtx.appAccent
+                                                .withValues(alpha: 0.18)
                                             : pickerCtx.appCard,
                                         borderRadius: BorderRadius.circular(12),
                                       ),
@@ -2150,7 +2338,7 @@ class _GoalCardState extends State<_GoalCard> {
                                         Icons.account_balance_wallet_rounded,
                                         size: 20,
                                         color: isSelected
-                                            ? AppColors.primary
+                                            ? pickerCtx.appAccent
                                             : pickerCtx.appTextSecondary,
                                       ),
                                     ),
@@ -2192,10 +2380,10 @@ class _GoalCardState extends State<_GoalCard> {
                                                       AppFormatters.currency(
                                                           src.withdrawableAmount),
                                                 }),
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 12.5,
                                               fontWeight: FontWeight.w700,
-                                              color: AppColors.primary,
+                                              color: pickerCtx.appAccent,
                                             ),
                                           ),
                                         ],
@@ -2207,7 +2395,7 @@ class _GoalCardState extends State<_GoalCard> {
                                           ? Icons.check_circle_rounded
                                           : Icons.radio_button_unchecked_rounded,
                                       color: isSelected
-                                          ? AppColors.primary
+                                          ? pickerCtx.appAccent
                                           : pickerCtx.appTextSecondary
                                               .withValues(alpha: 0.5),
                                       size: 22,
@@ -2317,11 +2505,12 @@ class _GoalCardState extends State<_GoalCard> {
     final remaining =
         (goal.targetAmount - goal.savedAmount).clamp(0.0, double.infinity);
 
+    final isDark = context.isDarkMode;
     final Color statusColor = _isCompleted
-        ? AppColors.income
+        ? context.appIncome
         : pct >= 0.7
-            ? AppColors.primary
-            : const Color(0xFFE59819);
+            ? context.appAccent
+            : (isDark ? AppColors.goldGlow : const Color(0xFFE59819));
 
     return AppCard(
       margin: const EdgeInsets.only(bottom: 14),
@@ -2336,9 +2525,22 @@ class _GoalCardState extends State<_GoalCard> {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: statusColor.withValues(
-                      alpha: context.isDarkMode ? 0.25 : 0.12),
+                  color: statusColor.withValues(alpha: isDark ? 0.18 : 0.12),
                   borderRadius: BorderRadius.circular(14),
+                  border: isDark
+                      ? Border.all(
+                          color: statusColor.withValues(alpha: 0.42),
+                          width: 1.15,
+                        )
+                      : null,
+                  boxShadow: isDark
+                      ? [
+                          BoxShadow(
+                            color: statusColor.withValues(alpha: 0.20),
+                            blurRadius: 10,
+                          ),
+                        ]
+                      : null,
                 ),
                 child: Icon(
                   _isCompleted
@@ -2373,13 +2575,20 @@ class _GoalCardState extends State<_GoalCard> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
-                              color: AppColors.incomeBackground,
+                              color: context.appIncome.withValues(
+                                  alpha: isDark ? 0.16 : 0.12),
                               borderRadius: BorderRadius.circular(10),
+                              border: isDark
+                                  ? Border.all(
+                                      color: context.appIncome
+                                          .withValues(alpha: 0.36),
+                                    )
+                                  : null,
                             ),
                             child: Text(
                               context.tr('goal_mgmt_card_achieved'),
-                              style: const TextStyle(
-                                color: AppColors.income,
+                              style: TextStyle(
+                                color: context.appIncome,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 11,
                               ),
@@ -2447,11 +2656,11 @@ class _GoalCardState extends State<_GoalCard> {
                     value: 'delete',
                     child: Row(
                       children: [
-                        const Icon(Icons.delete_outline_rounded,
-                            size: 18, color: AppColors.expense),
+                        Icon(Icons.delete_outline_rounded,
+                            size: 18, color: ctx.appExpense),
                         const SizedBox(width: 8),
                         Text(ctx.tr('goal_mgmt_delete_menu'),
-                            style: const TextStyle(color: AppColors.expense)),
+                            style: TextStyle(color: ctx.appExpense)),
                       ],
                     ),
                   ),
@@ -2466,7 +2675,9 @@ class _GoalCardState extends State<_GoalCard> {
             child: LinearProgressIndicator(
               value: pct.clamp(0.0, 1.0),
               minHeight: 8,
-              backgroundColor: context.appInputFill,
+              backgroundColor: isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : context.appInputFill,
               valueColor: AlwaysStoppedAnimation<Color>(statusColor),
             ),
           ),
@@ -2530,10 +2741,14 @@ class _GoalCardState extends State<_GoalCard> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: context.appInputFill,
+                color: isDark
+                    ? AppColors.darkInputFill.withValues(alpha: 0.75)
+                    : context.appInputFill,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: context.appBorder.withValues(alpha: 0.7),
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.10)
+                      : context.appBorder.withValues(alpha: 0.7),
                 ),
               ),
               child: Column(
@@ -2541,10 +2756,10 @@ class _GoalCardState extends State<_GoalCard> {
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.account_balance_wallet_outlined,
                         size: 14,
-                        color: AppColors.primary,
+                        color: context.appAccent,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
@@ -2653,7 +2868,7 @@ class _GoalCardState extends State<_GoalCard> {
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 color: source.withdrawableAmount > 0
-                                    ? AppColors.primary
+                                    ? context.appAccent
                                     : context.appTextSecondary,
                               ),
                             ),
@@ -2715,165 +2930,193 @@ class _GoalCardState extends State<_GoalCard> {
           ],
           const SizedBox(height: 14),
           // Action Buttons Row
-          Row(
-            children: [
-              if (!_isCompleted)
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _showDepositSheet,
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        context.tr('goal_mgmt_btn_deposit'),
-                        maxLines: 1,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 13),
-                      ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 10),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                ),
-              if (goal.savedAmount > 0) ...[
-                if (!_isCompleted) const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _showWithdrawSheet,
-                    icon: const Icon(Icons.undo_rounded, size: 15),
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        context.tr('goal_mgmt_btn_withdraw'),
-                        maxLines: 1,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 13),
-                      ),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: context.appTextSecondary,
-                      side: BorderSide(color: context.appBorder),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 10),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(width: 8),
-              Flexible(
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: (_aiPlan != null || _isLoadingPlan)
-                        ? () => setState(() => _planExpanded = !_planExpanded)
-                        : _loadAiPlan,
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 10),
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                            color: AppColors.aiAccent.withValues(alpha: 0.4)),
-                        borderRadius: BorderRadius.circular(10),
-                        color: AppColors.aiAccent
-                            .withValues(alpha: context.isDarkMode ? 0.2 : 0.08),
-                      ),
-                      child: _isLoadingPlan
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                    AppColors.aiAccent),
-                              ),
-                            )
-                          : FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.auto_awesome,
-                                      size: 16, color: AppColors.aiAccent),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    _aiPlan != null
-                                        ? (_planExpanded
-                                            ? context
-                                                .tr('goal_mgmt_btn_collapse')
-                                            : context
-                                                .tr('goal_mgmt_btn_view_plan'))
-                                        : context.tr('goal_mgmt_btn_ai_plan'),
-                                    maxLines: 1,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.aiAccent,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          // AI Plan Section
-          if (_aiPlan != null && _planExpanded) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.aiAccent
-                    .withValues(alpha: context.isDarkMode ? 0.15 : 0.06),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                    color: AppColors.aiAccent.withValues(alpha: 0.25)),
-              ),
-              child: Column(
+          Builder(
+            builder: (context) {
+              final isDark = context.isDarkMode;
+              final aiText = context.appAiText;
+              final aiBorder = context.appAiAccent;
+              return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.auto_awesome,
-                          size: 16, color: AppColors.aiAccent),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          context.tr('goal_mgmt_ai_plan_title'),
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.aiAccent,
+                      if (!_isCompleted)
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: _showDepositSheet,
+                            icon: const Icon(Icons.add_rounded, size: 16),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                context.tr('goal_mgmt_btn_deposit'),
+                                maxLines: 1,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 13),
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: context.appAccent,
+                              foregroundColor: isDark
+                                  ? AppColors.darkBackground
+                                  : Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 10),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                        ),
+                      if (goal.savedAmount > 0) ...[
+                        if (!_isCompleted) const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _showWithdrawSheet,
+                            icon: const Icon(Icons.undo_rounded, size: 15),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                context.tr('goal_mgmt_btn_withdraw'),
+                                maxLines: 1,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600, fontSize: 13),
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: isDark
+                                  ? AppColors.darkTextPrimary
+                                  : context.appTextSecondary,
+                              backgroundColor: isDark
+                                  ? AppColors.darkInputFill
+                                      .withValues(alpha: 0.6)
+                                  : null,
+                              side: BorderSide(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.16)
+                                    : context.appBorder,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 10),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: (_aiPlan != null || _isLoadingPlan)
+                                ? () => setState(
+                                    () => _planExpanded = !_planExpanded)
+                                : _loadAiPlan,
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 10),
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: aiBorder.withValues(
+                                      alpha: isDark ? 0.45 : 0.4),
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                                color: aiBorder.withValues(
+                                    alpha: isDark ? 0.18 : 0.08),
+                              ),
+                              child: _isLoadingPlan
+                                  ? SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        valueColor:
+                                            AlwaysStoppedAnimation<Color>(
+                                                aiText),
+                                      ),
+                                    )
+                                  : FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.auto_awesome,
+                                              size: 16, color: aiText),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            _aiPlan != null
+                                                ? (_planExpanded
+                                                    ? context.tr(
+                                                        'goal_mgmt_btn_collapse')
+                                                    : context.tr(
+                                                        'goal_mgmt_btn_view_plan'))
+                                                : context.tr(
+                                                    'goal_mgmt_btn_ai_plan'),
+                                            maxLines: 1,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: aiText,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                            ),
                           ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _aiPlan!,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.5,
-                      color: context.appTextPrimary,
+                  // AI Plan Section
+                  if (_aiPlan != null && _planExpanded) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: aiBorder.withValues(alpha: isDark ? 0.16 : 0.06),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: aiBorder.withValues(alpha: isDark ? 0.35 : 0.25),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.auto_awesome, size: 16, color: aiText),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  context.tr('goal_mgmt_ai_plan_title'),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: aiText,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _aiPlan!,
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.5,
+                              color: context.appTextPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ),
-            ),
-          ],
+              );
+            },
+          ),
         ],
       ),
     );

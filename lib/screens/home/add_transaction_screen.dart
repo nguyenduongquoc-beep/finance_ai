@@ -33,6 +33,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/custom_numpad.dart';
 import '../../widgets/quick_template_chip.dart';
+import '../../widgets/receipt_details_card.dart';
 import '../../widgets/stream_error_widget.dart';
 
 /// Màn hình Thêm / Chỉnh sửa giao dịch phong cách Fintech hiện đại, trực quan
@@ -88,6 +89,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   bool _isOcrExtracted = false;
   ReceiptInfo? _lastOcrInfo;
+  ReceiptInfo? _activeReceiptDetails;
   bool _isWalletManuallySelected = false;
   WalletSuggestion? _walletSuggestion;
   bool _isCategoryManuallySelected = false;
@@ -166,6 +168,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       _noteController.text = tx.note ?? '';
       _locationController.text = tx.location ?? '';
       _existingImagePath = tx.image;
+      _activeReceiptDetails = tx.receiptDetails != null
+          ? ReceiptInfo.fromJson(tx.receiptDetails!)
+          : null;
 
       WidgetsBinding.instance.addPostFrameCallback((_) => _runValidation());
     }
@@ -229,16 +234,25 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     // Khi người dùng nhập thủ công (_isOcrExtracted == false), không hiển thị câu gợi ý AI.
     if (_isOcrExtracted) {
       final note = _noteController.text.trim();
-      final ocrMerchantContext = [
-        if (_lastOcrInfo?.merchant != null &&
-            _lastOcrInfo!.merchant.trim().isNotEmpty)
-          _lastOcrInfo!.merchant.trim(),
+      final merchantText = _lastOcrInfo?.merchant.trim() ?? '';
+      final extraParts = <String>[
+        if (_lastOcrInfo?.transferSummary != null &&
+            _lastOcrInfo!.transferSummary!.trim().isNotEmpty)
+          _lastOcrInfo!.transferSummary!.trim(),
+        if (_lastOcrInfo?.transferContent != null &&
+            _lastOcrInfo!.transferContent!.trim().isNotEmpty)
+          _lastOcrInfo!.transferContent!.trim(),
+        if (_lastOcrInfo?.items != null && _lastOcrInfo!.items!.isNotEmpty)
+          _lastOcrInfo!.items!.map((e) => e.description).join(' '),
         if (note.isNotEmpty) note,
-      ].join(' ').trim();
+      ];
+      final extraContext = extraParts.join(' ').trim();
 
       final catSuggestion = _intelligenceService.suggestCategory(
         note: note,
-        ocrMerchant: ocrMerchantContext.isNotEmpty ? ocrMerchantContext : null,
+        ocrMerchant: merchantText.isNotEmpty ? merchantText : null,
+        ocrExtraContext: extraContext.isNotEmpty ? extraContext : null,
+        aiSuggestedCategory: _lastOcrInfo?.suggestedCategory,
         categories: _allCategories,
         transactionType: _type,
         userHistory: _userHistory,
@@ -348,7 +362,12 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         return;
       }
     }
-    final picked = await _picker.pickImage(source: source, imageQuality: 70);
+    final picked = await _picker.pickImage(
+      source: source,
+      imageQuality: 82,
+      maxWidth: 1280,
+      maxHeight: 1600,
+    );
     if (picked != null) {
       final bytes = await picked.readAsBytes();
       if (!mounted) return;
@@ -358,8 +377,12 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   }
 
   Future<void> _pickGalleryImage() async {
-    final picked =
-        await _picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
+    final picked = await _picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 82,
+      maxWidth: 1280,
+      maxHeight: 1600,
+    );
     if (picked != null) {
       final bytes = await picked.readAsBytes();
       if (!mounted) return;
@@ -369,8 +392,13 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   }
 
   Future<void> _applyExtractedReceiptInfo(ReceiptInfo info) async {
+    if (widget.transactionToEdit == null &&
+        (info.transactionType == 'income' || info.transactionType == 'expense')) {
+      _type = info.transactionType!;
+    }
     _isOcrExtracted = true;
     _lastOcrInfo = info;
+    _activeReceiptDetails = info;
     _isCategoryManuallySelected = false;
     _isWalletManuallySelected = false;
     _selectedWalletId = null;
@@ -378,19 +406,17 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
     if (info.total > 0) {
       _amountController.text = AppFormatters.number(info.total);
+    } else {
+      _amountController.clear();
     }
     if (info.date != null) {
       _selectedDate = info.date!;
     }
     final formattedNote = info.buildFormattedNote();
-    if (formattedNote.isNotEmpty) {
-      _noteController.text = formattedNote;
-    }
+    _noteController.text = formattedNote;
 
     final resolvedLoc = info.resolvedLocation;
-    if (resolvedLoc.isNotEmpty) {
-      _locationController.text = resolvedLoc;
-    }
+    _locationController.text = resolvedLoc;
 
     _runIntelligenceCheck();
     await _runValidation();
@@ -398,20 +424,22 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   Future<void> _parseReceipt() async {
     if (_receiptImageBytes == null) return;
-    _noteController.clear();
-    _locationController.clear();
     setState(() {
       _isParsing = true;
-      _isOcrExtracted = false;
-      _lastOcrInfo = null;
-      _categorySuggestion = null;
-      _walletSuggestion = null;
-      _isCategoryManuallySelected = false;
-      _isWalletManuallySelected = false;
     });
     final ai = AiService();
     try {
-      final info = await ai.extractReceiptInfo(_receiptImageBytes!);
+      final availableCategories = _allCategories
+          .map((c) => c.name.trim())
+          .where((name) => name.isNotEmpty)
+          .toSet()
+          .toList();
+      final info = await ai.extractReceiptInfo(
+        _receiptImageBytes!,
+        availableCategories:
+            availableCategories.isNotEmpty ? availableCategories : null,
+        referenceDate: DateTime.now(),
+      );
       if (!mounted) return;
       if (info != null) {
         await _applyExtractedReceiptInfo(info);
@@ -425,7 +453,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       if (!mounted) return;
       final msg = AiService.isNoNetworkException(e)
           ? context.tr('add_tx_ocr_no_network')
-          : context.tr('add_tx_ocr_err', params: {'error': '$e'});
+          : (AiService.isServerBusyException(e)
+              ? context.tr('add_tx_ocr_server_busy')
+              : context.tr('add_tx_ocr_err', params: {'error': '$e'}));
       AppSnackbar.show(context, msg, isError: true);
     } finally {
       if (mounted) {
@@ -548,33 +578,59 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     final titleCtrl = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(context.tr('add_tx_save_tmpl_title'),
-            style: const TextStyle(fontWeight: FontWeight.w600)),
-        content: TextField(
-          controller: titleCtrl,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: context.tr('add_tx_tmpl_name_label'),
-            hintText: context.tr('add_tx_tmpl_name_hint'),
+      builder: (ctx) {
+        final isDark = ctx.isDarkMode;
+        final accent = ctx.appAccent;
+        return AlertDialog(
+          backgroundColor: isDark ? AppColors.darkSurface : null,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: isDark
+                ? BorderSide(color: Colors.white.withValues(alpha: 0.14))
+                : BorderSide.none,
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(context.tr('common_cancel')),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
+          title: Text(
+            context.tr('add_tx_save_tmpl_title'),
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: ctx.appTextPrimary,
             ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(context.tr('common_save')),
           ),
-        ],
-      ),
+          content: TextField(
+            controller: titleCtrl,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: context.tr('add_tx_tmpl_name_label'),
+              hintText: context.tr('add_tx_tmpl_name_hint'),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(
+                context.tr('common_cancel'),
+                style: TextStyle(color: ctx.appTextSecondary),
+              ),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: accent,
+                foregroundColor: _onColor(accent),
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(
+                context.tr('common_save'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed == true && titleCtrl.text.isNotEmpty) {
       final amount = AppFormatters.parseCurrencyInput(_amountController.text);
@@ -653,6 +709,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
           _type == 'transfer' ? '' : (_selectedCategoryId ?? '');
       final toWalletIdToSave = _type == 'transfer' ? _selectedToWalletId : null;
 
+      final receiptDetailsToSave =
+          _type == 'transfer' ? null : _activeReceiptDetails?.toTransactionMetadata();
+
       if (widget.transactionToEdit != null) {
         final newTx = AppTransaction(
           transactionId: widget.transactionToEdit!.transactionId,
@@ -666,6 +725,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
           image: imageUrl ?? _existingImagePath,
           location: _locationController.text.trim(),
           date: _selectedDate,
+          receiptDetails: receiptDetailsToSave,
         );
         await _firestoreService.updateTransactionSafely(
             widget.transactionToEdit!, newTx);
@@ -684,6 +744,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
           image: imageUrl,
           location: _locationController.text.trim(),
           date: _selectedDate,
+          receiptDetails: receiptDetailsToSave,
         );
         await _firestoreService.createTransaction(tx);
         if (!mounted) return;
@@ -734,9 +795,11 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   @override
   Widget build(BuildContext context) {
     final uid = _safeUid;
+    final isDark = context.isDarkMode;
+    final transferColor = isDark ? AppColors.neonCyan : AppColors.info;
     final accentColor = _type == 'transfer'
-        ? AppColors.info
-        : (_type == 'income' ? AppColors.income : AppColors.expense);
+        ? transferColor
+        : (_type == 'income' ? context.appIncome : context.appExpense);
 
     final amountNum = AppFormatters.parseCurrencyInput(_amountController.text);
     final hasAmount = amountNum > 0;
@@ -746,16 +809,27 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     return Scaffold(
       backgroundColor: context.appBackground,
       appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
         title: Text(
           widget.transactionToEdit != null
               ? context.tr('add_tx_edit_title')
               : context.tr('home_add_transaction'),
-          style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w600),
+          style: GoogleFonts.inter(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: context.appTextPrimary,
+          ),
         ),
         actions: [
           if (widget.transactionToEdit == null && _type != 'transfer')
             IconButton(
-              icon: const Icon(Icons.bookmark_add_outlined),
+              icon: Icon(
+                Icons.bookmark_add_outlined,
+                color: context.appAccent,
+              ),
               tooltip: context.tr('add_tx_save_tmpl_tooltip'),
               onPressed: _saveAsTemplate,
             ),
@@ -763,8 +837,14 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
-          color: context.appCard,
-          border: Border(top: BorderSide(color: context.appBorder)),
+          color: isDark ? AppColors.darkSurface : context.appCard,
+          border: Border(
+            top: BorderSide(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.12)
+                  : context.appBorder,
+            ),
+          ),
         ),
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
         child: SafeArea(
@@ -848,28 +928,176 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     );
   }
 
+  Color _onColor(Color bg) =>
+      bg.computeLuminance() > 0.24 ? AppColors.darkBackground : Colors.white;
+
+  Color _boostForDark(Color color, bool isDark) {
+    if (!isDark) return color;
+    final hsl = HSLColor.fromColor(color);
+    if (hsl.lightness >= 0.62) return color;
+    return hsl.withLightness(0.66).toColor();
+  }
+
+  BoxDecoration _glassSectionDecoration(BuildContext context,
+      {Color? accentTint}) {
+    final isDark = context.isDarkMode;
+    if (!isDark) {
+      return BoxDecoration(
+        color: context.appCard,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: context.appBorder),
+      );
+    }
+    return BoxDecoration(
+      gradient: LinearGradient(
+        colors: [
+          Color.alphaBlend(
+            (accentTint ?? AppColors.neonCyan)
+                .withValues(alpha: accentTint != null ? 0.06 : 0.03),
+            const Color(0xFF15223D),
+          ),
+          const Color(0xFF0C1426),
+        ],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ),
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(
+        color: accentTint != null
+            ? accentTint.withValues(alpha: 0.28)
+            : Colors.white.withValues(alpha: 0.12),
+        width: 1.1,
+      ),
+      boxShadow: AppColors.cardShadow(context, tint: accentTint),
+    );
+  }
+
+  Widget _buildSectionHeader(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required Color iconColor,
+    Widget? trailing,
+  }) {
+    final isDark = context.isDarkMode;
+    return Row(
+      children: [
+        Expanded(
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: iconColor.withValues(alpha: isDark ? 0.16 : 0.10),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: iconColor.withValues(alpha: isDark ? 0.36 : 0.22),
+                  ),
+                ),
+                child: Icon(icon, size: 15, color: iconColor),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                    color: isDark
+                        ? const Color(0xFFCBD5E1)
+                        : context.appTextSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (trailing != null) ...[
+          const SizedBox(width: 8),
+          trailing,
+        ],
+      ],
+    );
+  }
+
+  Widget _buildDarkAlertBanner(
+    BuildContext context, {
+    required IconData icon,
+    required Color tone,
+    required String text,
+    Color? lightBg,
+    double radius = 12,
+    EdgeInsetsGeometry padding =
+        const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    EdgeInsetsGeometry? margin,
+  }) {
+    final isDark = context.isDarkMode;
+    return Container(
+      margin: margin,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: isDark
+            ? tone.withValues(alpha: 0.14)
+            : (lightBg ?? tone.withValues(alpha: 0.10)),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(
+          color: tone.withValues(alpha: isDark ? 0.48 : 0.35),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: tone, size: 19),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                color: tone,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                height: 1.3,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Segmented 3-Way Selector
   Widget _buildTypeSelector() {
+    final isDark = context.isDarkMode;
+    final transferColor = isDark ? AppColors.neonCyan : AppColors.info;
+
     return Container(
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: context.appInputFill,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: context.appBorder, width: 1),
+        color: isDark ? AppColors.darkCard : context.appInputFill,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : context.appBorder,
+          width: 1,
+        ),
       ),
       child: Row(
         children: [
           Expanded(
               child: _typeToggleButton(context.tr('common_expense'), 'expense',
-                  AppColors.expense, Icons.arrow_downward_rounded)),
+                  context.appExpense, Icons.arrow_downward_rounded)),
           const SizedBox(width: 4),
           Expanded(
               child: _typeToggleButton(context.tr('common_income'), 'income',
-                  AppColors.income, Icons.arrow_upward_rounded)),
+                  context.appIncome, Icons.arrow_upward_rounded)),
           const SizedBox(width: 4),
           Expanded(
               child: _typeToggleButton(context.tr('add_tx_type_transfer'),
-                  'transfer', AppColors.info, Icons.sync_alt_rounded)),
+                  'transfer', transferColor, Icons.sync_alt_rounded)),
         ],
       ),
     );
@@ -877,7 +1105,10 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   Widget _typeToggleButton(
       String label, String type, Color activeColor, IconData icon) {
+    final isDark = context.isDarkMode;
     final selected = _type == type;
+    final selectedFg = _onColor(activeColor);
+
     return GestureDetector(
       onTap: () async {
         if (widget.transactionToEdit != null && _type == type) return;
@@ -892,6 +1123,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
             _walletSuggestion = null;
             _isOcrExtracted = false;
             _lastOcrInfo = null;
+            _activeReceiptDetails = null;
             _anomalyResult = TransactionAnomalyResult.normal();
             _aiExplanation = null;
             _selectedWalletId = null;
@@ -916,6 +1148,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
             _walletSuggestion = null;
             _isOcrExtracted = false;
             _lastOcrInfo = null;
+            _activeReceiptDetails = null;
             _anomalyResult = TransactionAnomalyResult.normal();
             _aiExplanation = null;
           }
@@ -925,16 +1158,16 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 9),
+        padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
           color: selected ? activeColor : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(11),
           boxShadow: selected
               ? [
                   BoxShadow(
-                    color: activeColor.withAlpha(50),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
+                    color: activeColor.withValues(alpha: isDark ? 0.30 : 0.20),
+                    blurRadius: 12,
+                    offset: const Offset(0, 3),
                   ),
                 ]
               : null,
@@ -945,7 +1178,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
             Icon(
               icon,
               size: 15,
-              color: selected ? Colors.white : context.appTextSecondary,
+              color: selected ? selectedFg : context.appTextSecondary,
             ),
             const SizedBox(width: 4),
             Flexible(
@@ -955,9 +1188,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                   label,
                   maxLines: 1,
                   style: TextStyle(
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     fontSize: 13,
-                    color: selected ? Colors.white : context.appTextSecondary,
+                    color: selected ? selectedFg : context.appTextSecondary,
                   ),
                 ),
               ),
@@ -987,6 +1220,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
               _type = tmpl.type;
               _isOcrExtracted = false;
               _lastOcrInfo = null;
+              _activeReceiptDetails = null;
               _categorySuggestion = null;
               _walletSuggestion = null;
               _amountController.text = AppFormatters.number(tmpl.amount);
@@ -1036,182 +1270,358 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   /// HERO MONEY CARD
   Widget _buildHeroMoneyCard(
       Color accentColor, double amountNum, bool hasAmount) {
+    final isDark = context.isDarkMode;
+    final expenseColor = context.appExpense;
     final prefix = _type == 'expense' ? '- ' : (_type == 'income' ? '+ ' : '');
     final displayAmount =
         _amountController.text.isEmpty ? '0' : _amountController.text;
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
       decoration: BoxDecoration(
-        color: context.appCard,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: hasAmount ? accentColor.withAlpha(60) : context.appBorder,
+          color: isDark
+              ? accentColor.withValues(alpha: hasAmount ? 0.58 : 0.24)
+              : (hasAmount ? accentColor.withAlpha(70) : context.appBorder),
           width: 1.4,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withAlpha(6),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 24),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    context.tr('add_tx_sec_amount'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
-                      color: context.appTextSecondary,
-                    ),
-                  ),
+        boxShadow: isDark
+            ? AppColors.heroShadow(isDark: true)
+            : [
+                BoxShadow(
+                  color: Colors.black.withAlpha(6),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
                 ),
-                if (hasAmount) ...[
-                  const SizedBox(width: 8),
-                  Material(
-                    color: AppColors.expenseBackground,
-                    borderRadius: BorderRadius.circular(6),
-                    child: InkWell(
-                      onTap: _clearAmount,
-                      borderRadius: BorderRadius.circular(6),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.clear_rounded,
-                                size: 13, color: AppColors.expense),
-                            const SizedBox(width: 3),
-                            Text(
-                              context.tr('common_delete'),
-                              style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.expense),
+              ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22.5),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: isDark
+                      ? LinearGradient(
+                          colors: [
+                            Color.alphaBlend(
+                              accentColor.withValues(alpha: 0.13),
+                              const Color(0xFF15223D),
                             ),
+                            const Color(0xFF0A1121),
                           ],
-                        ),
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        )
+                      : null,
+                  color: isDark ? null : context.appCard,
+                ),
+              ),
+            ),
+            if (isDark) ...[
+              Positioned(
+                top: -42,
+                right: -32,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 148,
+                    height: 148,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          accentColor.withValues(alpha: 0.24),
+                          accentColor.withValues(alpha: 0),
+                        ],
                       ),
                     ),
                   ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-
-          // Tap to enter amount
-          InkWell(
-            onTap: _showNumpad,
-            borderRadius: BorderRadius.circular(12),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
+                ),
+              ),
+              Positioned(
+                bottom: -48,
+                left: -36,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 136,
+                    height: 136,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          AppColors.violetGlow.withValues(alpha: 0.16),
+                          AppColors.violetGlow.withValues(alpha: 0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 15, 16, 18),
+              child: Column(
                 children: [
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.center,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 26),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: accentColor,
+                                  shape: BoxShape.circle,
+                                  boxShadow: isDark
+                                      ? [
+                                          BoxShadow(
+                                            color: accentColor.withValues(
+                                                alpha: 0.7),
+                                            blurRadius: 6,
+                                          ),
+                                        ]
+                                      : null,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  context.tr('add_tx_sec_amount'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.8,
+                                    color: isDark
+                                        ? const Color(0xFFCBD5E1)
+                                        : context.appTextSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (hasAmount) ...[
+                          const SizedBox(width: 8),
+                          Material(
+                            color: isDark
+                                ? expenseColor.withValues(alpha: 0.18)
+                                : AppColors.expenseBackground,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              side: BorderSide(
+                                color: expenseColor.withValues(
+                                  alpha: isDark ? 0.45 : 0.24,
+                                ),
+                              ),
+                            ),
+                            child: InkWell(
+                              onTap: _clearAmount,
+                              borderRadius: BorderRadius.circular(8),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 9, vertical: 4),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.clear_rounded,
+                                        size: 13, color: expenseColor),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      context.tr('common_delete'),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: expenseColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Tap to enter amount
+                  InkWell(
+                    onTap: _showNumpad,
+                    borderRadius: BorderRadius.circular(16),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.04)
+                            : context.appInputFill.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: isDark
+                              ? accentColor.withValues(
+                                  alpha: hasAmount ? 0.30 : 0.14)
+                              : context.appBorder.withValues(alpha: 0.65),
+                        ),
+                      ),
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
                         children: [
-                          Text(
-                            prefix,
-                            style: TextStyle(
-                              fontSize: 34,
-                              fontWeight: FontWeight.w700,
-                              color: accentColor,
-                            ),
-                          ),
-                          Text(
-                            displayAmount,
-                            style: GoogleFonts.outfit(
-                              fontSize: 40,
-                              fontWeight: FontWeight.w700,
-                              color: accentColor,
-                              letterSpacing: -0.5,
-                            ),
-                          ),
-                          Text(
-                            ' ₫',
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w600,
-                              color: context.appTextSecondary,
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.center,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: [
+                                  Text(
+                                    prefix,
+                                    style: TextStyle(
+                                      fontSize: 34,
+                                      fontWeight: FontWeight.w700,
+                                      color: accentColor,
+                                    ),
+                                  ),
+                                  Text(
+                                    displayAmount,
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 40,
+                                      fontWeight: FontWeight.w700,
+                                      color: accentColor,
+                                      letterSpacing: -0.5,
+                                    ),
+                                  ),
+                                  Text(
+                                    ' ₫',
+                                    style: TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w600,
+                                      color: context.appTextSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
                   ),
+
+                  // Hiển thị đọc số thông minh (tránh nhầm số 0 khi số tiền lớn)
+                  if (amountNum >= 1e6) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: accentColor.withValues(alpha: isDark ? 0.16 : 0.10),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: accentColor.withValues(alpha: 0.32),
+                        ),
+                      ),
+                      child: Text(
+                        '≈ ${AppFormatters.compactCurrency(amountNum)}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: accentColor,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
-          ),
-
-          // Hiển thị đọc số thông minh (tránh nhầm số 0 khi số tiền lớn)
-          if (amountNum >= 1e6) ...[
-            const SizedBox(height: 4),
-            Text(
-              '≈ ${AppFormatters.compactCurrency(amountNum)}',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: accentColor,
-              ),
-            ),
           ],
-        ],
+        ),
       ),
     );
   }
 
   /// Cảnh báo số dư ví
   Widget _buildWalletBalanceWarning() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.expenseBackground,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.expense.withAlpha(90)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.warning_amber_rounded,
-              color: AppColors.expense, size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              context.tr('add_tx_wallet_exceeded_banner'),
-              style: const TextStyle(
-                  color: AppColors.expense,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600),
-            ),
+    return _buildDarkAlertBanner(
+      context,
+      icon: Icons.warning_amber_rounded,
+      tone: context.appExpense,
+      lightBg: AppColors.expenseBackground,
+      radius: 14,
+      text: context.tr('add_tx_wallet_exceeded_banner'),
+    );
+  }
+
+  Widget _buildAiSuggestionBanner(
+    BuildContext context, {
+    required String text,
+    required VoidCallback onTap,
+  }) {
+    final isDark = context.isDarkMode;
+    final aiAccent = context.appAiAccent;
+    final aiText = context.appAiText;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          gradient: isDark
+              ? LinearGradient(
+                  colors: [
+                    aiAccent.withValues(alpha: 0.20),
+                    aiAccent.withValues(alpha: 0.08),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                )
+              : null,
+          color: isDark ? null : aiAccent.withAlpha(22),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: aiAccent.withValues(alpha: isDark ? 0.48 : 0.32),
           ),
-        ],
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.auto_awesome_rounded, color: aiText, size: 16),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: aiText,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Icon(Icons.touch_app_rounded, color: aiText, size: 16),
+          ],
+        ),
       ),
     );
   }
 
   /// VÍ NGUỒN & VÍ ĐÍCH
   Widget _buildWalletSection(String uid) {
+    final isDark = context.isDarkMode;
+    final accentColor = context.appAccent;
+    final warnColor = isDark ? AppColors.goldGlow : AppColors.warning;
+
     return StreamBuilder<List<Wallet>>(
+      key: const ValueKey('wallet_section_stream'),
       stream: _walletsStream ?? _firestoreService.streamWallets(uid),
       builder: (context, snap) {
         if (snap.hasError)
@@ -1243,37 +1653,19 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
         return Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: context.appCard,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: context.appBorder),
-          ),
+          decoration: _glassSectionDecoration(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.account_balance_wallet_rounded,
-                      size: 18, color: AppColors.primaryLight),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _type == 'transfer'
-                          ? context.tr('add_tx_sec_wallets_transfer')
-                          : context.tr('add_tx_sec_wallet_single'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.6,
-                        color: context.appTextSecondary,
-                      ),
-                    ),
-                  ),
-                ],
+              _buildSectionHeader(
+                context,
+                icon: Icons.account_balance_wallet_rounded,
+                title: _type == 'transfer'
+                    ? context.tr('add_tx_sec_wallets_transfer')
+                    : context.tr('add_tx_sec_wallet_single'),
+                iconColor: accentColor,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
 
               // Dropdown ví nguồn
               DropdownButtonFormField<String>(
@@ -1285,8 +1677,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                   labelText: _type == 'transfer'
                       ? context.tr('add_tx_from_wallet_label')
                       : context.tr('tx_detail_payment_wallet'),
-                  prefixIcon: const Icon(Icons.wallet_rounded,
-                      color: AppColors.primaryLight, size: 20),
+                  prefixIcon:
+                      Icon(Icons.wallet_rounded, color: accentColor, size: 20),
                   contentPadding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
@@ -1313,7 +1705,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: w.balance < 0
-                                ? AppColors.expense
+                                ? context.appExpense
                                 : context.appTextSecondary,
                           ),
                         ),
@@ -1338,7 +1730,28 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                 const SizedBox(height: 10),
                 if (_walletSuggestion!.isMatched &&
                     _walletSuggestion!.walletId.isNotEmpty)
-                  InkWell(
+                  _buildAiSuggestionBanner(
+                    context,
+                    text: context.tr(
+                      'add_tx_ai_suggest',
+                      params: {
+                        'name': () {
+                          final matchedW = wallets
+                              .where((w) =>
+                                  w.walletId == _walletSuggestion!.walletId)
+                              .firstOrNull;
+                          return matchedW != null
+                              ? WalletLocalizationHelper
+                                  .localizeWalletWithContext(context, matchedW)
+                              : WalletLocalizationHelper
+                                  .localizeNameWithContext(
+                                  context,
+                                  _walletSuggestion!.walletName,
+                                );
+                        }(),
+                        'confidence': '${_walletSuggestion!.confidence}',
+                      },
+                    ),
                     onTap: () async {
                       HapticFeedback.lightImpact();
                       setState(() {
@@ -1347,91 +1760,21 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                       });
                       await _runValidation();
                     },
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 9),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryLight.withAlpha(22),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                            color: AppColors.primaryLight.withAlpha(80)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.auto_awesome_rounded,
-                              color: AppColors.primaryLight, size: 16),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              context.tr(
-                                'add_tx_ai_suggest',
-                                params: {
-                                  'name': () {
-                                    final matchedW = wallets
-                                        .where((w) =>
-                                            w.walletId ==
-                                            _walletSuggestion!.walletId)
-                                        .firstOrNull;
-                                    return matchedW != null
-                                        ? WalletLocalizationHelper
-                                            .localizeWalletWithContext(
-                                                context, matchedW)
-                                        : WalletLocalizationHelper
-                                            .localizeNameWithContext(
-                                            context,
-                                            _walletSuggestion!.walletName,
-                                          );
-                                  }(),
-                                  'confidence':
-                                      '${_walletSuggestion!.confidence}',
-                                },
-                              ),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.primaryLight,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          const Icon(Icons.touch_app_rounded,
-                              color: AppColors.primaryLight, size: 16),
-                        ],
-                      ),
-                    ),
                   )
                 else
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                    decoration: BoxDecoration(
-                      color: AppColors.warningBackground,
-                      borderRadius: BorderRadius.circular(10),
-                      border:
-                          Border.all(color: AppColors.warning.withAlpha(90)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.warning_amber_rounded,
-                            color: AppColors.warning, size: 16),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            context.tr(
-                              'add_tx_no_ocr_wallet',
-                              params: {
-                                'label':
-                                    _walletSuggestion!.detectedPaymentLabel,
-                              },
-                            ),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.warning,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
+                  _buildDarkAlertBanner(
+                    context,
+                    icon: Icons.warning_amber_rounded,
+                    tone: warnColor,
+                    lightBg: AppColors.warningBackground,
+                    radius: 10,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 9),
+                    text: context.tr(
+                      'add_tx_no_ocr_wallet',
+                      params: {
+                        'label': _walletSuggestion!.detectedPaymentLabel,
+                      },
                     ),
                   ),
               ],
@@ -1440,13 +1783,18 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                 const SizedBox(height: 10),
                 Center(
                   child: Container(
-                    padding: const EdgeInsets.all(4),
+                    padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(
-                      color: context.appInputFill,
+                      color: isDark
+                          ? AppColors.darkInputFill
+                          : context.appInputFill,
                       shape: BoxShape.circle,
+                      border: Border.all(
+                        color: accentColor.withValues(alpha: 0.38),
+                      ),
                     ),
-                    child: const Icon(Icons.arrow_downward_rounded,
-                        size: 16, color: AppColors.info),
+                    child: Icon(Icons.arrow_downward_rounded,
+                        size: 16, color: accentColor),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1455,8 +1803,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                   isExpanded: true,
                   decoration: InputDecoration(
                     labelText: context.tr('add_tx_to_wallet_label'),
-                    prefixIcon: const Icon(Icons.input_rounded,
-                        color: AppColors.info, size: 20),
+                    prefixIcon:
+                        Icon(Icons.input_rounded, color: accentColor, size: 20),
                     contentPadding:
                         const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   ),
@@ -1504,7 +1852,11 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   /// DANH MỤC & GỢI Ý AI
   Widget _buildCategorySection(String uid) {
+    final isDark = context.isDarkMode;
+    final accentColor = context.appAccent;
+
     return StreamBuilder<List<Category>>(
+      key: const ValueKey('category_section_stream'),
       stream: _categoriesStream ?? _firestoreService.streamCategories(uid),
       builder: (context, snap) {
         if (snap.hasError)
@@ -1529,35 +1881,17 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
         return Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: context.appCard,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: context.appBorder),
-          ),
+          decoration: _glassSectionDecoration(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.category_rounded,
-                      size: 18, color: AppColors.primaryLight),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      context.tr('add_tx_sec_category'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.6,
-                        color: context.appTextSecondary,
-                      ),
-                    ),
-                  ),
-                ],
+              _buildSectionHeader(
+                context,
+                icon: Icons.category_rounded,
+                title: context.tr('add_tx_sec_category'),
+                iconColor: accentColor,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
 
               // Dropdown danh mục
               DropdownButtonFormField<String>(
@@ -1568,12 +1902,13 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                 isExpanded: true,
                 decoration: InputDecoration(
                   labelText: context.tr('add_tx_choose_category'),
-                  prefixIcon: const Icon(Icons.grid_view_rounded,
-                      color: AppColors.primaryLight, size: 20),
+                  prefixIcon: Icon(Icons.grid_view_rounded,
+                      color: accentColor, size: 20),
                   contentPadding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
                 items: categories.map((c) {
+                  final catColor = _boostForDark(Color(c.color), isDark);
                   return DropdownMenuItem(
                     value: c.categoryId,
                     child: Row(
@@ -1582,11 +1917,16 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                           width: 28,
                           height: 28,
                           decoration: BoxDecoration(
-                            color: Color(c.color).withAlpha(40),
-                            borderRadius: BorderRadius.circular(6),
+                            color: catColor.withValues(
+                                alpha: isDark ? 0.22 : 0.14),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: catColor.withValues(
+                                  alpha: isDark ? 0.42 : 0.22),
+                            ),
                           ),
                           child: Icon(_getCategoryIcon(c.icon),
-                              size: 16, color: Color(c.color)),
+                              size: 16, color: catColor),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -1617,7 +1957,19 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                   _categorySuggestion!.confidence > 0 &&
                   _categorySuggestion!.categoryId.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                InkWell(
+                _buildAiSuggestionBanner(
+                  context,
+                  text: context.tr(
+                    'add_tx_ai_suggest',
+                    params: {
+                      'name':
+                          CategoryLocalizationHelper.localizeNameWithContext(
+                        context,
+                        _categorySuggestion!.categoryName,
+                      ),
+                      'confidence': '${_categorySuggestion!.confidence}',
+                    },
+                  ),
                   onTap: () async {
                     HapticFeedback.lightImpact();
                     setState(() {
@@ -1627,47 +1979,6 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                     _runIntelligenceCheck();
                     await _runValidation();
                   },
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryLight.withAlpha(22),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                          color: AppColors.primaryLight.withAlpha(80)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.auto_awesome_rounded,
-                            color: AppColors.primaryLight, size: 16),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            context.tr(
-                              'add_tx_ai_suggest',
-                              params: {
-                                'name': CategoryLocalizationHelper
-                                    .localizeNameWithContext(
-                                  context,
-                                  _categorySuggestion!.categoryName,
-                                ),
-                                'confidence':
-                                    '${_categorySuggestion!.confidence}',
-                              },
-                            ),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.primaryLight,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        const Icon(Icons.touch_app_rounded,
-                            color: AppColors.primaryLight, size: 16),
-                      ],
-                    ),
-                  ),
                 ),
               ],
             ],
@@ -1681,84 +1992,57 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   Widget _buildAnomalyAndBudgetWarnings() {
     if (_type == 'transfer') return const SizedBox.shrink();
 
+    final isDark = context.isDarkMode;
+    final warnColor = isDark ? AppColors.goldGlow : AppColors.warning;
+    final expenseColor = context.appExpense;
+    final aiAccent = context.appAiAccent;
+    final aiText = context.appAiText;
     final List<Widget> items = [];
 
     if (_budgetStatus == BudgetValidationStatus.nearLimit) {
       items.add(
-        Container(
+        _buildDarkAlertBanner(
+          context,
+          icon: Icons.warning_amber_rounded,
+          tone: warnColor,
+          lightBg: AppColors.warningBackground,
           margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: AppColors.warningBackground,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.warning.withAlpha(90)),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.warning_amber_rounded,
-                  color: AppColors.warning, size: 20),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  context.tr(
-                    'add_tx_budget_near_limit',
-                    params: {'percent': '$_budgetProjectedPercent'},
-                  ),
-                  style: const TextStyle(
-                      color: AppColors.warning,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
+          text: context.tr(
+            'add_tx_budget_near_limit',
+            params: {'percent': '$_budgetProjectedPercent'},
           ),
         ),
       );
     } else if (_budgetStatus == BudgetValidationStatus.exceeded) {
       items.add(
-        Container(
+        _buildDarkAlertBanner(
+          context,
+          icon: Icons.error_outline_rounded,
+          tone: expenseColor,
+          lightBg: AppColors.expenseBackground,
           margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: AppColors.expenseBackground,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.expense.withAlpha(90)),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.error_outline_rounded,
-                  color: AppColors.expense, size: 20),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  context.tr('add_tx_budget_over_limit'),
-                  style: const TextStyle(
-                      color: AppColors.expense,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
+          text: context.tr('add_tx_budget_over_limit'),
         ),
       );
     }
 
     if (_anomalyResult.isAnomalous) {
       final isCritical = _anomalyResult.severity == 'critical';
+      final tone = isCritical ? expenseColor : warnColor;
+
       items.add(
         Container(
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: isCritical
-                ? AppColors.expenseBackground
-                : AppColors.warningBackground,
-            borderRadius: BorderRadius.circular(14),
+            color: isDark
+                ? tone.withValues(alpha: 0.14)
+                : (isCritical
+                    ? AppColors.expenseBackground
+                    : AppColors.warningBackground),
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: isCritical
-                  ? AppColors.expense.withAlpha(90)
-                  : AppColors.warning.withAlpha(90),
+              color: tone.withValues(alpha: isDark ? 0.45 : 0.35),
             ),
           ),
           child: Column(
@@ -1770,7 +2054,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                     isCritical
                         ? Icons.error_outline_rounded
                         : Icons.warning_amber_rounded,
-                    color: isCritical ? AppColors.expense : AppColors.warning,
+                    color: tone,
                     size: 20,
                   ),
                   const SizedBox(width: 8),
@@ -1778,10 +2062,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                     child: Text(
                       context.tr('add_tx_anomaly_title'),
                       style: TextStyle(
-                        color:
-                            isCritical ? AppColors.expense : AppColors.warning,
+                        color: tone,
                         fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -1791,29 +2074,37 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
               Text(
                 _anomalyResult.reason,
                 style: TextStyle(
-                    color: context.appTextPrimary, fontSize: 13, height: 1.3),
+                    color: context.appTextPrimary, fontSize: 13, height: 1.35),
               ),
               const SizedBox(height: 10),
               Align(
                 alignment: Alignment.centerRight,
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.primaryLight,
-                    side: const BorderSide(color: AppColors.primaryLight),
+                    backgroundColor:
+                        aiAccent.withValues(alpha: isDark ? 0.14 : 0.06),
+                    foregroundColor: aiText,
+                    side: BorderSide(
+                      color: aiAccent.withValues(alpha: isDark ? 0.62 : 0.45),
+                    ),
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8)),
+                        borderRadius: BorderRadius.circular(10)),
                   ),
                   onPressed:
                       _isLoadingAiExplanation ? null : _explainAnomalyWithAi,
                   icon: _isLoadingAiExplanation
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 14,
                           height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2))
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: aiText,
+                          ),
+                        )
                       : const Icon(Icons.auto_awesome_rounded, size: 14),
                   label: Text(
                     _isLoadingAiExplanation
@@ -1830,15 +2121,16 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: context.appCard,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: context.appBorder),
+                    color: isDark ? AppColors.darkInputFill : context.appCard,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: aiAccent.withValues(alpha: isDark ? 0.45 : 0.35),
+                    ),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.psychology_rounded,
-                          color: AppColors.primaryLight, size: 18),
+                      Icon(Icons.psychology_rounded, color: aiText, size: 18),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -1865,68 +2157,44 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   /// NGÀY GIAO DỊCH
   Widget _buildDateSection(DateTime now, DateTime yesterday) {
+    final isDark = context.isDarkMode;
+    final accentColor = context.appAccent;
     final isToday = _isSameDay(_selectedDate, now);
     final isYesterday = _isSameDay(_selectedDate, yesterday);
 
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: context.appCard,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: context.appBorder),
-      ),
+      decoration: _glassSectionDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    const Icon(Icons.calendar_today_rounded,
-                        size: 18, color: AppColors.primaryLight),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        context.tr('add_tx_sec_date'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6,
-                          color: context.appTextSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: InkWell(
-                  onTap: _pickDate,
-                  borderRadius: BorderRadius.circular(6),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        context.tr('add_tx_pick_calendar'),
-                        maxLines: 1,
-                        style: const TextStyle(
-                            color: AppColors.primaryLight,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600),
-                      ),
+          _buildSectionHeader(
+            context,
+            icon: Icons.calendar_today_rounded,
+            title: context.tr('add_tx_sec_date'),
+            iconColor: accentColor,
+            trailing: InkWell(
+              onTap: _pickDate,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    context.tr('add_tx_pick_calendar'),
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: accentColor,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
               ),
-            ],
+            ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, constraints) {
               final todayChip = _buildDatePresetChip(
@@ -1944,11 +2212,17 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                 borderRadius: BorderRadius.circular(10),
                 child: Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                   decoration: BoxDecoration(
-                    color: context.appInputFill,
+                    color: isDark
+                        ? AppColors.darkInputFill
+                        : context.appInputFill,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: context.appBorder),
+                    border: Border.all(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.12)
+                          : context.appBorder,
+                    ),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1958,7 +2232,10 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            AppFormatters.date(_selectedDate),
+                            (_selectedDate.hour != 0 ||
+                                    _selectedDate.minute != 0)
+                                ? AppFormatters.dateTime(_selectedDate)
+                                : AppFormatters.date(_selectedDate),
                             maxLines: 1,
                             style: TextStyle(
                               fontSize: 13,
@@ -1970,7 +2247,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                       ),
                       const SizedBox(width: 6),
                       Icon(Icons.edit_calendar_outlined,
-                          size: 16, color: context.appTextSecondary),
+                          size: 16, color: accentColor),
                     ],
                   ),
                 ),
@@ -2012,17 +2289,28 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   Widget _buildDatePresetChip(
       String label, bool isSelected, VoidCallback onTap) {
+    final isDark = context.isDarkMode;
+    final selectedBg = context.appAccent;
+    final selectedFg = _onColor(selectedBg);
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Container(
         alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary : context.appInputFill,
+          color: isSelected
+              ? selectedBg
+              : (isDark ? AppColors.darkInputFill : context.appInputFill),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-              color: isSelected ? AppColors.primary : context.appBorder),
+            color: isSelected
+                ? selectedBg
+                : (isDark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : context.appBorder),
+          ),
         ),
         child: FittedBox(
           fit: BoxFit.scaleDown,
@@ -2031,8 +2319,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
             maxLines: 1,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: isSelected ? Colors.white : context.appTextSecondary,
+              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+              color: isSelected ? selectedFg : context.appTextSecondary,
             ),
           ),
         ),
@@ -2042,45 +2330,32 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   /// GHI CHÚ & ĐỊA ĐIỂM
   Widget _buildNotesAndLocationSection() {
+    final isDark = context.isDarkMode;
+    final accentColor = context.appAccent;
+    final warnColor = isDark ? AppColors.goldGlow : AppColors.warning;
+
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: context.appCard,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: context.appBorder),
-      ),
+      decoration: _glassSectionDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.edit_note_rounded,
-                  size: 18, color: AppColors.primaryLight),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  context.tr('add_tx_sec_extra'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
-                    color: context.appTextSecondary,
-                  ),
-                ),
-              ),
-            ],
+          _buildSectionHeader(
+            context,
+            icon: Icons.edit_note_rounded,
+            title: context.tr('add_tx_sec_extra'),
+            iconColor: accentColor,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           TextField(
             controller: _noteController,
-            maxLines: 2,
+            minLines: 2,
+            maxLines: 5,
             decoration: InputDecoration(
               labelText: context.tr('tx_detail_note'),
               hintText: context.tr('add_tx_note_hint'),
-              prefixIcon: const Icon(Icons.notes_rounded,
-                  size: 20, color: AppColors.primaryLight),
+              prefixIcon:
+                  Icon(Icons.notes_rounded, size: 20, color: accentColor),
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             ),
@@ -2091,12 +2366,50 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
             decoration: InputDecoration(
               labelText: context.tr('add_tx_location_label'),
               hintText: context.tr('add_tx_location_hint'),
-              prefixIcon: const Icon(Icons.location_on_outlined,
-                  size: 20, color: AppColors.primaryLight),
+              prefixIcon: Icon(Icons.location_on_outlined,
+                  size: 20, color: accentColor),
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             ),
           ),
+          if (_isOcrExtracted &&
+              _lastOcrInfo != null &&
+              _lastOcrInfo!.hasTotalMismatch) ...[
+            const SizedBox(height: 10),
+            _buildDarkAlertBanner(
+              context,
+              icon: Icons.calculate_outlined,
+              tone: warnColor,
+              lightBg: AppColors.warningBackground,
+              radius: 12,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              text: context.tr(
+                'ocr_total_mismatch_warn',
+                params: {
+                  'expected': _lastOcrInfo!.formatReceiptAmount(
+                      _lastOcrInfo!.expectedCalculatedTotal ?? 0),
+                  'total': _lastOcrInfo!.formatReceiptAmount(_lastOcrInfo!.total),
+                },
+              ),
+            ),
+          ],
+          if (_isOcrExtracted &&
+              _lastOcrInfo != null &&
+              _lastOcrInfo!.hasForeignCurrency) ...[
+            const SizedBox(height: 10),
+            _buildDarkAlertBanner(
+              context,
+              icon: Icons.currency_exchange_rounded,
+              tone: warnColor,
+              lightBg: AppColors.warningBackground,
+              radius: 12,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              text: context.tr(
+                'ocr_foreign_currency_warn',
+                params: {'currency': _lastOcrInfo!.currency},
+              ),
+            ),
+          ],
           if (_isOcrExtracted &&
               _lastOcrInfo != null &&
               _lastOcrInfo!.hasInferredData) ...[
@@ -2104,21 +2417,21 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: AppColors.warning.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
+                color: warnColor.withValues(alpha: isDark ? 0.14 : 0.08),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(
-                  color: AppColors.warning.withValues(alpha: 0.35),
+                  color: warnColor.withValues(alpha: isDark ? 0.45 : 0.35),
                 ),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 1),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
                     child: Icon(
                       Icons.auto_fix_high_rounded,
                       size: 16,
-                      color: AppColors.warning,
+                      color: warnColor,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -2128,10 +2441,10 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                       children: [
                         Text(
                           context.tr('add_tx_ocr_inferred_banner'),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.warning,
+                            color: warnColor,
                           ),
                         ),
                         if (_lastOcrInfo!.inferredFields.isNotEmpty) ...[
@@ -2156,6 +2469,10 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
               ),
             ),
           ],
+          if (_type != 'transfer' && _activeReceiptDetails != null) ...[
+            const SizedBox(height: 12),
+            ReceiptDetailsCard(receipt: _activeReceiptDetails!),
+          ],
         ],
       ),
     );
@@ -2163,88 +2480,81 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   /// ẢNH HÓA ĐƠN & OCR
   Widget _buildReceiptOcrSection() {
+    final isDark = context.isDarkMode;
+    final accentColor = context.appAccent;
+    final aiAccent = context.appAiAccent;
+    final aiText = context.appAiText;
     final hasImage = _receiptImageBytes != null || _existingImagePath != null;
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: context.appCard,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: context.appBorder),
-      ),
+      decoration: _glassSectionDecoration(context, accentTint: aiAccent),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    const Icon(Icons.document_scanner_rounded,
-                        size: 18, color: AppColors.primaryLight),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        context.tr('add_tx_sec_ocr'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6,
-                          color: context.appTextSecondary,
+          _buildSectionHeader(
+            context,
+            icon: Icons.document_scanner_rounded,
+            title: context.tr('add_tx_sec_ocr'),
+            iconColor: aiText,
+            trailing: _isParsing
+                ? ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 135),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: aiAccent.withValues(alpha: isDark ? 0.22 : 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color:
+                              aiAccent.withValues(alpha: isDark ? 0.45 : 0.25),
+                        ),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 10,
+                              height: 10,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: aiText,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              context.tr('add_tx_ai_reading'),
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: aiText,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-              if (_isParsing) ...[
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 135),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryLight.withAlpha(25),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const SizedBox(
-                              width: 10,
-                              height: 10,
-                              child: CircularProgressIndicator(strokeWidth: 2)),
-                          const SizedBox(width: 6),
-                          Text(context.tr('add_tx_ai_reading'),
-                              maxLines: 1,
-                              style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.primaryLight,
-                                  fontWeight: FontWeight.w600)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ],
+                  )
+                : null,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           if (!hasImage) ...[
             // Trạng thái chưa có ảnh: Card nút tinh gọn, thanh lịch
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: context.appInputFill,
-                borderRadius: BorderRadius.circular(12),
+                color: isDark ? AppColors.darkInputFill : context.appInputFill,
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                    color: context.appBorder, style: BorderStyle.solid),
+                  color: isDark
+                      ? aiAccent.withValues(alpha: 0.28)
+                      : context.appBorder,
+                ),
               ),
               child: Row(
                 children: [
@@ -2269,17 +2579,44 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: context.tr('add_tx_take_photo'),
-                    icon: const Icon(Icons.camera_alt_rounded,
-                        color: AppColors.primaryLight),
-                    onPressed: _pickImage,
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color:
+                          accentColor.withValues(alpha: isDark ? 0.14 : 0.08),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color:
+                            accentColor.withValues(alpha: isDark ? 0.36 : 0.22),
+                      ),
+                    ),
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      tooltip: context.tr('add_tx_take_photo'),
+                      icon: Icon(Icons.camera_alt_rounded,
+                          size: 19, color: accentColor),
+                      onPressed: _pickImage,
+                    ),
                   ),
-                  IconButton(
-                    tooltip: context.tr('add_tx_pick_gallery'),
-                    icon: const Icon(Icons.photo_library_rounded,
-                        color: AppColors.primaryLight),
-                    onPressed: _pickGalleryImage,
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: aiAccent.withValues(alpha: isDark ? 0.18 : 0.10),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: aiAccent.withValues(alpha: isDark ? 0.42 : 0.24),
+                      ),
+                    ),
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      tooltip: context.tr('add_tx_pick_gallery'),
+                      icon: Icon(Icons.photo_library_rounded,
+                          size: 19, color: aiText),
+                      onPressed: _pickGalleryImage,
+                    ),
                   ),
                 ],
               ),
@@ -2291,7 +2628,11 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
               width: double.infinity,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: context.appBorder),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.14)
+                      : context.appBorder,
+                ),
               ),
               child: Stack(
                 children: [
@@ -2328,8 +2669,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const CircularProgressIndicator(
-                                color: Colors.white, strokeWidth: 3),
+                            CircularProgressIndicator(
+                                color: accentColor, strokeWidth: 3),
                             const SizedBox(height: 8),
                             Text(
                               context.tr('add_tx_ai_extracting'),
@@ -2349,7 +2690,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                     child: Row(
                       children: [
                         CircleAvatar(
-                          backgroundColor: Colors.black.withAlpha(150),
+                          backgroundColor: Colors.black.withAlpha(160),
                           radius: 15,
                           child: IconButton(
                             padding: EdgeInsets.zero,
@@ -2361,7 +2702,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                         ),
                         const SizedBox(width: 6),
                         CircleAvatar(
-                          backgroundColor: Colors.black.withAlpha(150),
+                          backgroundColor: Colors.black.withAlpha(160),
                           radius: 15,
                           child: IconButton(
                             padding: EdgeInsets.zero,
@@ -2375,6 +2716,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                                 _existingImagePath = null;
                                 _isOcrExtracted = false;
                                 _lastOcrInfo = null;
+                                _activeReceiptDetails = null;
                                 _categorySuggestion = null;
                                 _walletSuggestion = null;
                               });

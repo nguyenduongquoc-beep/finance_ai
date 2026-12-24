@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../models/user_model.dart';
@@ -34,23 +33,39 @@ import '../widgets/app_snackbar.dart';
 /// Màn hình Cá nhân — Tối ưu hóa UI/UX Fintech chuyên nghiệp
 /// Kết hợp Hồ sơ người dùng, Financial Snapshot thực tế và Cổng điều hướng quản lý tài chính.
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  final FirestoreService? firestoreService;
+  final AuthService? authService;
+  final SupportService? supportService;
+  final String? userIdOverride;
+
+  const ProfileScreen({
+    super.key,
+    this.firestoreService,
+    this.authService,
+    this.supportService,
+    this.userIdOverride,
+  });
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  final _firestoreService = FirestoreService();
-  final _authService = AuthService();
-  final _supportService = SupportService();
+  late final FirestoreService _firestoreService;
+  late final AuthService _authService;
+  late final SupportService _supportService;
+  late final String _uid;
   late final Stream<List<SupportTicket>> _unreadSupportTicketsStream;
 
   @override
   void initState() {
     super.initState();
-    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
-    _unreadSupportTicketsStream = _supportService.streamUnreadUserTickets(uid);
+    _firestoreService = widget.firestoreService ?? FirestoreService();
+    _authService = widget.authService ?? AuthService();
+    _supportService = widget.supportService ?? SupportService();
+    _uid = widget.userIdOverride ?? _authService.currentUser?.uid ?? '';
+    _unreadSupportTicketsStream =
+        _supportService.streamUnreadUserTickets(_uid);
   }
 
   ImageProvider? _avatarImage(String? path) {
@@ -58,7 +73,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final file = File(path);
       if (file.existsSync()) return FileImage(file);
     }
-    final photoUrl = FirebaseAuth.instance.currentUser?.photoURL;
+    final photoUrl = _authService.currentUser?.photoURL;
     if (photoUrl != null && photoUrl.isNotEmpty) {
       return NetworkImage(photoUrl);
     }
@@ -117,6 +132,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           required String subtitle,
         }) {
           final isSelected = currentCode == code;
+          final isDark = sheetContext.isDarkMode;
+          final activeAccent = sheetContext.appAccent;
           return Material(
             color: Colors.transparent,
             child: InkWell(
@@ -152,13 +169,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 margin: const EdgeInsets.symmetric(vertical: 4),
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? AppColors.primary.withValues(alpha: 0.1)
+                      ? activeAccent.withValues(alpha: isDark ? 0.14 : 0.10)
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: isSelected
-                        ? AppColors.primary.withValues(alpha: 0.35)
-                        : context.appBorder.withValues(alpha: 0.5),
+                        ? activeAccent.withValues(alpha: isDark ? 0.45 : 0.35)
+                        : sheetContext.appBorder.withValues(alpha: 0.55),
                   ),
                 ),
                 child: Row(
@@ -180,8 +197,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   ? FontWeight.w700
                                   : FontWeight.w600,
                               color: isSelected
-                                  ? AppColors.primary
-                                  : context.appTextPrimary,
+                                  ? activeAccent
+                                  : sheetContext.appTextPrimary,
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -189,7 +206,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             subtitle,
                             style: TextStyle(
                               fontSize: 12,
-                              color: context.appTextSecondary,
+                              color: sheetContext.appTextSecondary,
                             ),
                           ),
                         ],
@@ -198,13 +215,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     if (isSelected)
                       Container(
                         padding: const EdgeInsets.all(4),
-                        decoration: const BoxDecoration(
-                          color: AppColors.primary,
+                        decoration: BoxDecoration(
+                          color: activeAccent,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.check_rounded,
-                          color: Colors.white,
+                          color: isDark ? AppColors.darkBackground : Colors.white,
                           size: 16,
                         ),
                       ),
@@ -296,384 +313,505 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final uid = _uid;
     final now = DateTime.now();
     final startOfMonth = DateTime(now.year, now.month, 1);
     final endOfMonth = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
+    final isDark = context.isDarkMode;
 
     return Scaffold(
       backgroundColor: context.appBackground,
       appBar: AppBar(
+        backgroundColor: isDark ? Colors.transparent : context.appBackground,
+        elevation: 0,
         title: Text(
           context.tr('profile_title'),
-          style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w600),
+          style: GoogleFonts.inter(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: context.appTextPrimary,
+            letterSpacing: -0.3,
+          ),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.manage_accounts_outlined),
-            tooltip: context.tr('profile_edit_tooltip'),
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const PersonalInfoScreen()),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                      builder: (_) => const PersonalInfoScreen()),
+                );
+              },
+              child: Tooltip(
+                message: context.tr('profile_edit_tooltip'),
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppColors.neonCyan.withValues(alpha: 0.14)
+                        : context.appInputFill,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isDark
+                          ? AppColors.neonCyan.withValues(alpha: 0.35)
+                          : context.appBorder,
+                      width: 1,
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.manage_accounts_rounded,
+                    color: context.appAccent,
+                    size: 20,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: Stack(
+        children: [
+          if (isDark)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Stack(
+                  children: [
+                    Positioned(
+                      top: -90,
+                      right: -70,
+                      child: Container(
+                        width: 280,
+                        height: 280,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              AppColors.neonCyan.withValues(alpha: 0.11),
+                              AppColors.neonCyan.withValues(alpha: 0.0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 200,
+                      left: -100,
+                      child: Container(
+                        width: 320,
+                        height: 320,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              AppColors.violetGlow.withValues(alpha: 0.12),
+                              AppColors.violetGlow.withValues(alpha: 0.0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          StreamBuilder<AppUser?>(
+            stream: _firestoreService.streamUserProfile(uid),
+            builder: (context, userSnap) {
+              if (userSnap.hasError) {
+                return StreamErrorWidget(error: userSnap.error.toString());
+              }
+              final user = userSnap.data;
+
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+                children: [
+                  // 1. Profile Header (Glassmorphic Card nổi bật đồng bộ Dashboard)
+                  _buildProfileHeader(user),
+                  const SizedBox(height: 16),
+
+                  // 2. Financial Snapshot (Bảng tình hình & thông tin tháng sắc nét)
+                  _buildFinancialSnapshot(
+                    uid,
+                    now,
+                    startOfMonth,
+                    endOfMonth,
+                  ),
+                  const SizedBox(height: 22),
+
+                  // 3. QUẢN LÝ TÀI CHÍNH
+                  _buildSectionTitle(context.tr('profile_sec_financial_mgmt')),
+                  _buildGroupContainer([
+                    _buildMenuItem(
+                      icon: Icons.account_balance_wallet_rounded,
+                      iconColor: isDark
+                          ? AppColors.neonCyan
+                          : AppColors.primaryLight,
+                      title: context.tr('profile_menu_wallets'),
+                      subtitle: context.tr('profile_menu_wallets_sub'),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const WalletManagementScreen()),
+                        );
+                      },
+                    ),
+                    _buildMenuItem(
+                      icon: Icons.pie_chart_rounded,
+                      iconColor: isDark
+                          ? AppColors.coralBright
+                          : const Color(0xFFE57373),
+                      title: context.tr('profile_menu_budgets'),
+                      subtitle: context.tr('profile_menu_budgets_sub'),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const BudgetManagementScreen()),
+                        );
+                      },
+                    ),
+                    _buildMenuItem(
+                      icon: Icons.flag_rounded,
+                      iconColor: isDark
+                          ? AppColors.emeraldBright
+                          : const Color(0xFF26A69A),
+                      title: context.tr('profile_menu_savings'),
+                      subtitle: context.tr('profile_menu_savings_sub'),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const SavingGoalScreen()),
+                        );
+                      },
+                    ),
+                    _buildMenuItem(
+                      icon: Icons.category_rounded,
+                      iconColor: isDark
+                          ? AppColors.goldGlow
+                          : const Color(0xFFEA580C),
+                      title: context.tr('profile_menu_categories'),
+                      subtitle: context.tr('profile_menu_categories_sub'),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const CategoryManagementScreen()),
+                        );
+                      },
+                    ),
+                    _buildMenuItem(
+                      icon: Icons.repeat_rounded,
+                      iconColor: const Color(0xFF38BDF8),
+                      title: context.tr('profile_menu_recurring'),
+                      subtitle: context.tr('profile_menu_recurring_sub'),
+                      showDivider: false,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) =>
+                                  const RecurringTransactionScreen()),
+                        );
+                      },
+                    ),
+                  ]),
+                  const SizedBox(height: 20),
+
+                  // 4. PHÂN TÍCH & HỖ TRỢ AI
+                  _buildSectionTitle(context.tr('profile_sec_ai_insights')),
+                  _buildGroupContainer([
+                    _buildMenuItem(
+                      icon: Icons.insights_rounded,
+                      iconColor: isDark
+                          ? const Color(0xFFA78BFA)
+                          : const Color(0xFF7C3AED),
+                      title: context.tr('profile_menu_ai_insight'),
+                      subtitle: context.tr('profile_menu_ai_insight_sub'),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const AiInsightScreen()),
+                        );
+                      },
+                    ),
+                    _buildMenuItem(
+                      icon: Icons.auto_awesome_rounded,
+                      iconColor: isDark ? AppColors.neonCyan : AppColors.primary,
+                      title: context.tr('profile_menu_ai_chat'),
+                      subtitle: context.tr('profile_menu_ai_chat_sub'),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const AiChatScreen()),
+                        );
+                      },
+                    ),
+                    _buildMenuItem(
+                      icon: Icons.assessment_rounded,
+                      iconColor: const Color(0xFF818CF8),
+                      title: context.tr('profile_menu_ai_report'),
+                      subtitle: context.tr('profile_menu_ai_report_sub'),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const AiReportScreen()),
+                        );
+                      },
+                    ),
+                    _buildMenuItem(
+                      icon: Icons.notifications_active_rounded,
+                      iconColor: const Color(0xFFFB923C),
+                      title: context.tr('profile_menu_notifications'),
+                      subtitle: context.tr('profile_menu_notifications_sub'),
+                      showDivider: false,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const NotificationScreen()),
+                        );
+                      },
+                    ),
+                  ]),
+                  const SizedBox(height: 20),
+
+                  // 5. TÀI KHOẢN & BẢO MẬT
+                  _buildSectionTitle(
+                      context.tr('profile_sec_account_security')),
+                  _buildGroupContainer([
+                    _buildMenuItem(
+                      icon: Icons.person_rounded,
+                      iconColor: isDark
+                          ? AppColors.neonCyan
+                          : AppColors.primaryLight,
+                      title: context.tr('profile_menu_personal_info'),
+                      subtitle: context.tr('profile_menu_personal_info_sub'),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const PersonalInfoScreen()),
+                        );
+                      },
+                    ),
+                    _buildMenuItem(
+                      icon: Icons.verified_user_rounded,
+                      iconColor: isDark
+                          ? AppColors.emeraldBright
+                          : const Color(0xFF0D9488),
+                      title: context.tr('profile_menu_security'),
+                      subtitle: context.tr('profile_menu_security_sub'),
+                      showDivider: false,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const AccountSecurityScreen()),
+                        );
+                      },
+                    ),
+                  ]),
+                  const SizedBox(height: 20),
+
+                  // 6. CÀI ĐẶT & HỆ THỐNG
+                  _buildSectionTitle(
+                      context.tr('profile_sec_system_settings')),
+                  _buildGroupContainer([
+                    _buildMenuItem(
+                      icon: Icons.language_rounded,
+                      iconColor: const Color(0xFF2DD4BF),
+                      title: context.tr('profile_menu_language'),
+                      subtitle: LanguageController.currentLanguageName,
+                      trailingText: LanguageController.isVietnamese ? 'VN' : 'EN',
+                      onTap: () => _showLanguagePicker(context),
+                    ),
+                    _buildMenuItem(
+                      icon: Icons.payments_rounded,
+                      iconColor: const Color(0xFFFBBF24),
+                      title: context.tr('profile_menu_currency'),
+                      subtitle: context.tr('profile_menu_currency_name'),
+                      trailingText: context.tr('profile_menu_currency_sub'),
+                      showDivider: false,
+                      onTap: () {
+                        AppSnackbar.show(
+                          context,
+                          context.tr('profile_menu_currency_default'),
+                        );
+                      },
+                    ),
+                  ]),
+                  const SizedBox(height: 20),
+
+                  // 7. HỖ TRỢ & THÔNG TIN ỨNG DỤNG
+                  _buildSectionTitle(context.tr('profile_sec_about')),
+                  _buildGroupContainer([
+                    StreamBuilder<List<SupportTicket>>(
+                      stream: _unreadSupportTicketsStream,
+                      builder: (context, supportSnap) {
+                        final unreadSupportCount = supportSnap.data?.length ?? 0;
+                        return _buildMenuItem(
+                          icon: Icons.support_agent_rounded,
+                          iconColor: const Color(0xFF38BDF8),
+                          title: context.tr('profile_menu_support'),
+                          subtitle: context.tr('profile_menu_support_sub'),
+                          trailingText: unreadSupportCount > 0
+                              ? '$unreadSupportCount · ${context.tr('support_unread_badge')}'
+                              : null,
+                          highlightTrailing: unreadSupportCount > 0,
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const SupportCenterScreen(),
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+                    _buildMenuItem(
+                      icon: Icons.info_rounded,
+                      iconColor: const Color(0xFFC084FC),
+                      title: context.tr('profile_menu_about'),
+                      subtitle: context.tr('profile_menu_about_sub'),
+                      trailingText: 'v1.0.0',
+                      showDivider: false,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const AboutAppScreen()),
+                        );
+                      },
+                    ),
+                  ]),
+                  const SizedBox(height: 24),
+
+                  // 8. ĐĂNG XUẤT
+                  Container(
+                    decoration: BoxDecoration(
+                      color: isDark ? null : context.appCard,
+                      gradient: isDark
+                          ? LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                AppColors.coralGlow.withValues(alpha: 0.14),
+                                const Color(0xFF1A1020).withValues(alpha: 0.90),
+                              ],
+                            )
+                          : null,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: context.appExpense.withValues(
+                          alpha: isDark ? 0.38 : 0.25,
+                        ),
+                      ),
+                      boxShadow: isDark
+                          ? AppColors.cardShadow(
+                              context,
+                              tint: AppColors.coralGlow,
+                            )
+                          : null,
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        key: const ValueKey('profile_logout_button'),
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: _handleLogout,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 13),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: context.appExpense.withValues(
+                                    alpha: isDark ? 0.18 : 0.10,
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: isDark
+                                      ? Border.all(
+                                          color: context.appExpense
+                                              .withValues(alpha: 0.38),
+                                          width: 1,
+                                        )
+                                      : null,
+                                  boxShadow: isDark
+                                      ? [
+                                          BoxShadow(
+                                            color: context.appExpense
+                                                .withValues(alpha: 0.25),
+                                            blurRadius: 10,
+                                          ),
+                                        ]
+                                      : null,
+                                ),
+                                child: Icon(
+                                  Icons.logout_rounded,
+                                  color: context.appExpense,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      context.tr('profile_logout_btn'),
+                                      style: TextStyle(
+                                        color: context.appExpense,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 14.5,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      context.tr('profile_logout_sub'),
+                                      style: TextStyle(
+                                        color: context.appTextSecondary,
+                                        fontSize: 12,
+                                        height: 1.25,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Container(
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  color: context.appExpense.withValues(
+                                    alpha: isDark ? 0.16 : 0.08,
+                                  ),
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: context.appExpense,
+                                  size: 18,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 18),
+                  Center(
+                    child: Text(
+                      'Finance AI • ${context.tr('app_name')}',
+                      style: TextStyle(
+                          color: context.appTextSecondary, fontSize: 11.5),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
               );
             },
           ),
         ],
-      ),
-      body: StreamBuilder<AppUser?>(
-        stream: _firestoreService.streamUserProfile(uid),
-        builder: (context, userSnap) {
-          if (userSnap.hasError) {
-            return StreamErrorWidget(error: userSnap.error.toString());
-          }
-          final user = userSnap.data;
-
-          return ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            children: [
-              // 1. Profile Header (Gọn gàng & Hiện đại, nhấn vào để xem chi tiết tài khoản)
-              _buildProfileHeader(user),
-              const SizedBox(height: 14),
-
-              // 2. Financial Snapshot (Tình hình tài chính tháng này từ dữ liệu thực tế)
-              _buildFinancialSnapshot(
-                uid,
-                now,
-                startOfMonth,
-                endOfMonth,
-              ),
-              const SizedBox(height: 18),
-
-              // 3. QUẢN LÝ TÀI CHÍNH (Hierarchy rõ ràng, có mô tả chức năng)
-              _buildSectionTitle(context.tr('profile_sec_financial_mgmt')),
-              _buildGroupContainer([
-                _buildMenuItem(
-                  icon: Icons.account_balance_wallet_outlined,
-                  iconColor: AppColors.primaryLight,
-                  iconBgColor: AppColors.primaryLight.withAlpha(25),
-                  title: context.tr('profile_menu_wallets'),
-                  subtitle: context.tr('profile_menu_wallets_sub'),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                          builder: (_) => const WalletManagementScreen()),
-                    );
-                  },
-                ),
-                _buildMenuItem(
-                  icon: Icons.pie_chart_outline_rounded,
-                  iconColor: const Color(0xFFE57373),
-                  iconBgColor: const Color(0xFFE57373).withAlpha(25),
-                  title: context.tr('profile_menu_budgets'),
-                  subtitle: context.tr('profile_menu_budgets_sub'),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                          builder: (_) => const BudgetManagementScreen()),
-                    );
-                  },
-                ),
-                _buildMenuItem(
-                  icon: Icons.flag_outlined,
-                  iconColor: const Color(0xFF4DB6AC),
-                  iconBgColor: const Color(0xFF4DB6AC).withAlpha(25),
-                  title: context.tr('profile_menu_savings'),
-                  subtitle: context.tr('profile_menu_savings_sub'),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                          builder: (_) => const SavingGoalScreen()),
-                    );
-                  },
-                ),
-                _buildMenuItem(
-                  icon: Icons.category_outlined,
-                  iconColor: const Color(0xFFFFB74D),
-                  iconBgColor: const Color(0xFFFFB74D).withAlpha(25),
-                  title: context.tr('profile_menu_categories'),
-                  subtitle: context.tr('profile_menu_categories_sub'),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                          builder: (_) => const CategoryManagementScreen()),
-                    );
-                  },
-                ),
-                _buildMenuItem(
-                  icon: Icons.repeat_rounded,
-                  iconColor: const Color(0xFF64B5F6),
-                  iconBgColor: const Color(0xFF64B5F6).withAlpha(25),
-                  title: context.tr('profile_menu_recurring'),
-                  subtitle: context.tr('profile_menu_recurring_sub'),
-                  showDivider: false,
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                          builder: (_) => const RecurringTransactionScreen()),
-                    );
-                  },
-                ),
-              ]),
-              const SizedBox(height: 18),
-
-              // 4. PHÂN TÍCH & HỖ TRỢ AI
-              _buildSectionTitle(context.tr('profile_sec_ai_insights')),
-              _buildGroupContainer([
-                _buildMenuItem(
-                  icon: Icons.insights_rounded,
-                  iconColor: const Color(0xFF9575CD),
-                  iconBgColor: const Color(0xFF9575CD).withAlpha(25),
-                  title: context.tr('profile_menu_ai_insight'),
-                  subtitle: context.tr('profile_menu_ai_insight_sub'),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                          builder: (_) => const AiInsightScreen()),
-                    );
-                  },
-                ),
-                _buildMenuItem(
-                  icon: Icons.chat_bubble_outline_rounded,
-                  iconColor: AppColors.primary,
-                  iconBgColor: AppColors.primary.withAlpha(25),
-                  title: context.tr('profile_menu_ai_chat'),
-                  subtitle: context.tr('profile_menu_ai_chat_sub'),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const AiChatScreen()),
-                    );
-                  },
-                ),
-                _buildMenuItem(
-                  icon: Icons.assessment_outlined,
-                  iconColor: const Color(0xFF4FC3F7),
-                  iconBgColor: const Color(0xFF4FC3F7).withAlpha(25),
-                  title: context.tr('profile_menu_ai_report'),
-                  subtitle: context.tr('profile_menu_ai_report_sub'),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const AiReportScreen()),
-                    );
-                  },
-                ),
-                _buildMenuItem(
-                  icon: Icons.notifications_none_rounded,
-                  iconColor: const Color(0xFFFF8A65),
-                  iconBgColor: const Color(0xFFFF8A65).withAlpha(25),
-                  title: context.tr('profile_menu_notifications'),
-                  subtitle: context.tr('profile_menu_notifications_sub'),
-                  showDivider: false,
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                          builder: (_) => const NotificationScreen()),
-                    );
-                  },
-                ),
-              ]),
-              const SizedBox(height: 18),
-
-              // 5. TÀI KHOẢN & BẢO MẬT (Phân tách rõ ràng giữa hồ sơ và bảo mật)
-              _buildSectionTitle(context.tr('profile_sec_account_security')),
-              _buildGroupContainer([
-                _buildMenuItem(
-                  icon: Icons.person_outline_rounded,
-                  iconColor: AppColors.primaryLight,
-                  iconBgColor: AppColors.primaryLight.withAlpha(25),
-                  title: context.tr('profile_menu_personal_info'),
-                  subtitle: context.tr('profile_menu_personal_info_sub'),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                          builder: (_) => const PersonalInfoScreen()),
-                    );
-                  },
-                ),
-                _buildMenuItem(
-                  icon: Icons.lock_outline_rounded,
-                  iconColor: const Color(0xFF78909C),
-                  iconBgColor: const Color(0xFF78909C).withAlpha(25),
-                  title: context.tr('profile_menu_security'),
-                  subtitle: context.tr('profile_menu_security_sub'),
-                  showDivider: false,
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                          builder: (_) => const AccountSecurityScreen()),
-                    );
-                  },
-                ),
-              ]),
-              const SizedBox(height: 18),
-
-              // 6. CÀI ĐẶT & HỆ THỐNG
-              _buildSectionTitle(context.tr('profile_sec_system_settings')),
-              _buildGroupContainer([
-                _buildMenuItem(
-                  icon: Icons.language_rounded,
-                  iconColor: const Color(0xFF26A69A),
-                  iconBgColor: const Color(0xFF26A69A).withAlpha(25),
-                  title: context.tr('profile_menu_language'),
-                  subtitle: LanguageController.currentLanguageName,
-                  trailingText: LanguageController.isVietnamese ? 'VN' : 'EN',
-                  onTap: () => _showLanguagePicker(context),
-                ),
-                _buildMenuItem(
-                  icon: Icons.payments_outlined,
-                  iconColor: const Color(0xFFFFA726),
-                  iconBgColor: const Color(0xFFFFA726).withAlpha(25),
-                  title: context.tr('profile_menu_currency'),
-                  subtitle: context.tr('profile_menu_currency_name'),
-                  trailingText: context.tr('profile_menu_currency_sub'),
-                  showDivider: false,
-                  onTap: () {
-                    AppSnackbar.show(
-                      context,
-                      context.tr('profile_menu_currency_default'),
-                    );
-                  },
-                ),
-              ]),
-              const SizedBox(height: 18),
-
-              // 7. HỖ TRỢ & THÔNG TIN ỨNG DỤNG
-              _buildSectionTitle(context.tr('profile_sec_about')),
-              _buildGroupContainer([
-                StreamBuilder<List<SupportTicket>>(
-                  stream: _unreadSupportTicketsStream,
-                  builder: (context, supportSnap) {
-                    final unreadSupportCount = supportSnap.data?.length ?? 0;
-                    return _buildMenuItem(
-                      icon: Icons.support_agent_rounded,
-                      iconColor: AppColors.primary,
-                      iconBgColor: AppColors.primary.withAlpha(25),
-                      title: context.tr('profile_menu_support'),
-                      subtitle: context.tr('profile_menu_support_sub'),
-                      trailingText: unreadSupportCount > 0
-                          ? '$unreadSupportCount · ${context.tr('support_unread_badge')}'
-                          : null,
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const SupportCenterScreen(),
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-                _buildMenuItem(
-                  icon: Icons.info_outline_rounded,
-                  iconColor: const Color(0xFF7E57C2),
-                  iconBgColor: const Color(0xFF7E57C2).withAlpha(25),
-                  title: context.tr('profile_menu_about'),
-                  subtitle: context.tr('profile_menu_about_sub'),
-                  trailingText: 'v1.0.0',
-                  showDivider: false,
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const AboutAppScreen()),
-                    );
-                  },
-                ),
-              ]),
-              const SizedBox(height: 22),
-
-              // 8. ĐĂNG XUẤT (Thiết kế hiện đại, đồng bộ với các thẻ tính năng)
-              Container(
-                decoration: BoxDecoration(
-                  color: context.appCard,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.expense.withAlpha(55)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.expense.withAlpha(10),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    key: const ValueKey('profile_logout_button'),
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: _handleLogout,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 12),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: AppColors.expense.withAlpha(22),
-                              borderRadius: BorderRadius.circular(11),
-                            ),
-                            child: const Icon(
-                              Icons.logout_rounded,
-                              color: AppColors.expense,
-                              size: 20,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  context.tr('profile_logout_btn'),
-                                  style: const TextStyle(
-                                    color: AppColors.expense,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  context.tr('profile_logout_sub'),
-                                  style: TextStyle(
-                                    color: context.appTextSecondary,
-                                    fontSize: 11.5,
-                                    height: 1.25,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: AppColors.expense.withAlpha(16),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(
-                              Icons.chevron_right_rounded,
-                              color: AppColors.expense,
-                              size: 18,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 16),
-              Center(
-                child: Text(
-                  'Finance AI • ${context.tr('app_name')}',
-                  style:
-                      TextStyle(color: context.appTextSecondary, fontSize: 11),
-                ),
-              ),
-              const SizedBox(height: 24),
-            ],
-          );
-        },
       ),
     );
   }
@@ -681,104 +819,189 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// 1. Profile Header
   Widget _buildProfileHeader(AppUser? user) {
     final avatar = _avatarImage(user?.avatar);
+    final isDark = context.isDarkMode;
     final initial =
         (user?.name.isNotEmpty == true) ? user!.name[0].toUpperCase() : 'U';
 
     return Container(
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: context.appCard,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: context.appBorder),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const PersonalInfoScreen()),
-          );
-        },
-        child: Row(
-          children: [
-            // Avatar
-            CircleAvatar(
-              radius: 30,
-              backgroundColor: AppColors.primaryLight.withAlpha(30),
-              backgroundImage: avatar,
-              child: avatar == null
-                  ? Text(
-                      initial,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primaryLight,
-                      ),
-                    )
-                  : null,
-            ),
-            const SizedBox(width: 14),
-
-            // Tên & Email
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    user?.name.isNotEmpty == true
-                        ? user!.name
-                        : context.tr('common_user'),
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: context.appTextPrimary,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    user?.email.isNotEmpty == true
-                        ? user!.email
-                        : (_authService.currentUser?.email ?? ''),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: context.appTextSecondary,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withAlpha(18),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      _authService.authProviderLabel,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primaryLight,
-                      ),
-                    ),
-                  ),
+        color: isDark ? null : context.appCard,
+        gradient: isDark
+            ? const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFF122342),
+                  Color(0xFF0E1830),
+                  Color(0xFF1B153A),
                 ],
-              ),
-            ),
+              )
+            : null,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.14)
+              : context.appBorder,
+        ),
+        boxShadow: isDark ? AppColors.cardShadow(context) : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const PersonalInfoScreen()),
+            );
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                // Avatar với vòng gradient phát sáng dịu giống màn Home
+                Container(
+                  padding: const EdgeInsets.all(2.2),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: isDark
+                        ? const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [AppColors.neonCyan, AppColors.violetGlow],
+                          )
+                        : null,
+                    color: isDark ? null : AppColors.primary.withAlpha(25),
+                    boxShadow: isDark
+                        ? [
+                            BoxShadow(
+                              color: AppColors.neonCyan.withValues(alpha: 0.25),
+                              blurRadius: 12,
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: CircleAvatar(
+                    radius: 28,
+                    backgroundColor: isDark
+                        ? const Color(0xFF0E3548)
+                        : AppColors.primaryLight.withAlpha(25),
+                    backgroundImage: avatar,
+                    child: avatar == null
+                        ? Text(
+                            initial,
+                            style: TextStyle(
+                              fontSize: 21,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? Colors.white
+                                  : AppColors.primaryLight,
+                            ),
+                          )
+                        : null,
+                  ),
+                ),
+                const SizedBox(width: 14),
 
-            // Biểu tượng điều hướng xem thông tin tài khoản
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 22,
-              color: context.appTextSecondary,
+                // Tên, Email & Huy hiệu nhà cung cấp đăng nhập
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        user?.name.isNotEmpty == true
+                            ? user!.name
+                            : context.tr('common_user'),
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w700,
+                          color: context.appTextPrimary,
+                          letterSpacing: -0.2,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        user?.email.isNotEmpty == true
+                            ? user!.email
+                            : (_authService.currentUser?.email ?? ''),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: context.appTextSecondary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 7),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: context.appAccent.withValues(
+                            alpha: isDark ? 0.14 : 0.10,
+                          ),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: context.appAccent.withValues(
+                              alpha: isDark ? 0.36 : 0.22,
+                            ),
+                            width: 1,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.verified_rounded,
+                              size: 12,
+                              color: context.appAccent,
+                            ),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                _authService.authProviderLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: context.appAccent,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+
+                // Nút chevron nổi bật
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : context.appInputFill,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 19,
+                    color: context.appTextSecondary,
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  /// 2. Financial Snapshot (Dữ liệu thực tế của tháng hiện tại)
+  /// 2. Financial Snapshot (Bảng tình hình & thông tin tháng sắc nét, tương phản cao)
   Widget _buildFinancialSnapshot(
     String uid,
     DateTime now,
@@ -793,6 +1016,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
       builder: (context, snapshot) {
         final transactions = snapshot.data ?? [];
+        final isDark = context.isDarkMode;
 
         double income = 0;
         double expense = 0;
@@ -809,177 +1033,276 @@ class _ProfileScreenState extends State<ProfileScreen> {
         final savingsRate = income > 0 && remaining > 0
             ? ((remaining / income) * 100).clamp(0, 100).round()
             : 0;
+        final expenseRatio =
+            income > 0 ? (expense / income).clamp(0.0, 1.0) : 0.0;
+        final isOverBudget = expense > income && income > 0;
+        final cashflowColor =
+            remaining >= 0 ? context.appIncome : context.appExpense;
 
         return Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: context.appCard,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: context.appBorder),
+            color: isDark ? null : context.appCard,
+            gradient: isDark
+                ? LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      const Color(0xFF152544).withValues(alpha: 0.92),
+                      const Color(0xFF0C1426).withValues(alpha: 0.96),
+                    ],
+                  )
+                : null,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isDark
+                  ? AppColors.neonCyan.withValues(alpha: 0.24)
+                  : context.appBorder,
+              width: 1,
+            ),
+            boxShadow: isDark ? AppColors.cardShadow(context) : null,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header of Snapshot
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withAlpha(20),
-                            borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header của Bảng tình hình tháng
+                Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: context.appAccent.withValues(
+                          alpha: isDark ? 0.16 : 0.10,
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                        border: isDark
+                            ? Border.all(
+                                color:
+                                    AppColors.neonCyan.withValues(alpha: 0.36),
+                                width: 1,
+                              )
+                            : null,
+                        boxShadow: isDark
+                            ? [
+                                BoxShadow(
+                                  color: AppColors.neonCyan
+                                      .withValues(alpha: 0.22),
+                                  blurRadius: 10,
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: Icon(
+                        Icons.insights_rounded,
+                        size: 18,
+                        color: context.appAccent,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        context.tr(
+                          'profile_month_status',
+                          params: {
+                            'month': '${now.month}',
+                            'year': '${now.year}',
+                          },
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.5,
+                          color: context.appTextPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 145),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: cashflowColor.withValues(
+                            alpha: isDark ? 0.16 : 0.12,
                           ),
-                          child: const Icon(
-                            Icons.insights_rounded,
-                            size: 16,
-                            color: AppColors.primaryLight,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: cashflowColor.withValues(
+                              alpha: isDark ? 0.42 : 0.25,
+                            ),
+                            width: 1,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
                           child: Text(
                             context.tr(
-                              'profile_month_status',
-                              params: {
-                                'month': '${now.month}',
-                                'year': '${now.year}',
-                              },
+                              'profile_savings_rate',
+                              params: {'pct': '$savingsRate'},
                             ),
                             maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              letterSpacing: 0.6,
-                              color: context.appTextSecondary,
+                              color: cashflowColor,
                             ),
                           ),
                         ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // 3 ô thẻ kính tài chính tách lớp rõ ràng, chữ số sáng sắc nét
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildSnapshotColumn(
+                        label: context.tr('common_income'),
+                        amountStr: '+${AppFormatters.compactCurrency(income)}',
+                        color: context.appIncome,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _buildSnapshotColumn(
+                        label: context.tr('common_expense'),
+                        amountStr:
+                            '-${AppFormatters.compactCurrency(expense)}',
+                        color: context.appExpense,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _buildSnapshotColumn(
+                        label: context.tr('profile_cash_flow'),
+                        amountStr:
+                            '${remaining >= 0 ? '+' : ''}${AppFormatters.compactCurrency(remaining)}',
+                        color: remaining >= 0
+                            ? context.appAccent
+                            : context.appExpense,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // Thanh tiến độ chi/thu phát sáng hai tông màu
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: SizedBox(
+                    height: 6,
+                    child: Row(
+                      children: [
+                        if (expenseRatio > 0)
+                          Expanded(
+                            flex: (expenseRatio * 100).round().clamp(1, 100),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: isOverBudget
+                                    ? context.appExpense
+                                    : null,
+                                gradient: isOverBudget
+                                    ? null
+                                    : LinearGradient(
+                                        colors: isDark
+                                            ? const [
+                                                AppColors.emeraldGlow,
+                                                AppColors.neonCyan,
+                                              ]
+                                            : [
+                                                AppColors.income,
+                                                AppColors.primaryLight,
+                                              ],
+                                      ),
+                              ),
+                            ),
+                          ),
+                        if (expenseRatio < 1.0)
+                          Expanded(
+                            flex: ((1.0 - expenseRatio) * 100)
+                                .round()
+                                .clamp(1, 100),
+                            child: Container(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.10)
+                                  : context.appInputFill,
+                            ),
+                          ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  // Savings rate badge
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 145),
+                ),
+                const SizedBox(height: 12),
+
+                // Nút mở nhanh AI Insight nổi bật sắc nét
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => const AiInsightScreen()),
+                      );
+                    },
+                    borderRadius: BorderRadius.circular(12),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
+                          horizontal: 12, vertical: 9),
                       decoration: BoxDecoration(
-                        color: remaining >= 0
-                            ? AppColors.incomeBackground
-                            : AppColors.expenseBackground,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          context.tr(
-                            'profile_savings_rate',
-                            params: {'pct': '$savingsRate'},
-                          ),
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: remaining >= 0
-                                ? AppColors.income
-                                : AppColors.expense,
-                          ),
+                        color: isDark
+                            ? AppColors.violetGlow.withValues(alpha: 0.15)
+                            : AppColors.aiBackgroundLight,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isDark
+                              ? AppColors.violetGlow.withValues(alpha: 0.34)
+                              : AppColors.aiBorderLight,
+                          width: 1,
                         ),
                       ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              // Columns of financial data
-              Row(
-                children: [
-                  // Thu nhập thực tế
-                  Expanded(
-                    child: _buildSnapshotColumn(
-                      label: context.tr('common_income'),
-                      amountStr: '+${AppFormatters.compactCurrency(income)}',
-                      color: AppColors.income,
-                    ),
-                  ),
-                  Container(width: 1, height: 32, color: context.appBorder),
-                  // Chi tiêu thực tế
-                  Expanded(
-                    child: _buildSnapshotColumn(
-                      label: context.tr('common_expense'),
-                      amountStr: '-${AppFormatters.compactCurrency(expense)}',
-                      color: AppColors.expense,
-                    ),
-                  ),
-                  Container(width: 1, height: 32, color: context.appBorder),
-                  // Dòng tiền ròng
-                  Expanded(
-                    child: _buildSnapshotColumn(
-                      label: context.tr('profile_cash_flow'),
-                      amountStr:
-                          '${remaining >= 0 ? '+' : ''}${AppFormatters.compactCurrency(remaining)}',
-                      color:
-                          remaining >= 0 ? AppColors.income : AppColors.expense,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              // Mini progress bar
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: income > 0 ? (expense / income).clamp(0.0, 1.0) : 0.0,
-                  minHeight: 5,
-                  backgroundColor: AppColors.income.withAlpha(40),
-                  valueColor:
-                      const AlwaysStoppedAnimation<Color>(AppColors.expense),
-                ),
-              ),
-              const SizedBox(height: 10),
-              // Quick link to AI Insight
-              InkWell(
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const AiInsightScreen()),
-                  );
-                },
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          context.tr('profile_view_ai_analysis'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.primaryLight,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 16,
+                            color: context.appAiText,
                           ),
-                        ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              context.tr('profile_view_ai_analysis'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? AppColors.darkTextPrimary
+                                    : context.appAiText,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 16,
+                            color: context.appAccent,
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      const Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 14,
-                        color: AppColors.primaryLight,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -991,76 +1314,148 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required String amountStr,
     required Color color,
   }) {
-    return Column(
-      children: [
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 11,
-            color: context.appTextSecondary,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 4),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            amountStr,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// Tiêu đề phân mục
-  Widget _buildSectionTitle(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.8,
-          color: context.appTextSecondary,
-        ),
-      ),
-    );
-  }
-
-  /// Khung gom nhóm các thiết lập (Grouped Container)
-  Widget _buildGroupContainer(List<Widget> children) {
+    final isDark = context.isDarkMode;
     return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
       decoration: BoxDecoration(
-        color: context.appCard,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: context.appBorder),
+        color: isDark
+            ? color.withValues(alpha: 0.10)
+            : context.appInputFill,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark
+              ? color.withValues(alpha: 0.28)
+              : context.appBorder,
+          width: 1,
+        ),
       ),
       child: Column(
-        children: children,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: color,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: context.appTextSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              amountStr,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: color,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  /// Item menu chuẩn Fintech: Icon bo tròn + Title + Subtitle + Trailing
+  /// Tiêu đề phân mục rõ nét kèm vạch nhấn đồng bộ màu chủ đạo
+  Widget _buildSectionTitle(String title) {
+    final isDark = context.isDarkMode;
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 9),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 12,
+            decoration: BoxDecoration(
+              color: context.appAccent,
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.8,
+                color: isDark
+                    ? const Color(0xFFCBD5E1)
+                    : context.appTextSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Khung gom nhóm các thiết lập dạng Glassmorphism
+  Widget _buildGroupContainer(List<Widget> children) {
+    final isDark = context.isDarkMode;
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? null : context.appCard,
+        gradient: isDark
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  const Color(0xFF15223D).withValues(alpha: 0.86),
+                  const Color(0xFF0C1426).withValues(alpha: 0.92),
+                ],
+              )
+            : null,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.11)
+              : context.appBorder,
+        ),
+        boxShadow: isDark ? AppColors.cardShadow(context) : null,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: Column(
+          children: children,
+        ),
+      ),
+    );
+  }
+
+  /// Item menu chuẩn Luxury Fintech: Squircle phát sáng + Title/Subtitle sắc nét + Trailing Pill
   Widget _buildMenuItem({
     required IconData icon,
     required Color iconColor,
-    required Color iconBgColor,
     required String title,
     required String subtitle,
     String? trailingText,
-    Widget? trailing,
+    bool highlightTrailing = false,
     VoidCallback? onTap,
     bool showDivider = true,
   }) {
+    final isDark = context.isDarkMode;
     return Column(
       children: [
         Material(
@@ -1068,20 +1463,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: InkWell(
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               child: Row(
                 children: [
-                  // Icon container
+                  // Squircle Icon phát sáng dịu & độ tương phản cao
                   Container(
-                    width: 38,
-                    height: 38,
+                    width: 40,
+                    height: 40,
                     decoration: BoxDecoration(
-                      color: iconBgColor,
-                      borderRadius: BorderRadius.circular(10),
+                      color: iconColor.withValues(alpha: isDark ? 0.18 : 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                      border: isDark
+                          ? Border.all(
+                              color: iconColor.withValues(alpha: 0.38),
+                              width: 1,
+                            )
+                          : null,
+                      boxShadow: isDark
+                          ? [
+                              BoxShadow(
+                                color: iconColor.withValues(alpha: 0.24),
+                                blurRadius: 10,
+                              ),
+                            ]
+                          : null,
                     ),
                     child: Icon(icon, color: iconColor, size: 20),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 13),
 
                   // Title + Subtitle
                   Expanded(
@@ -1091,7 +1500,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Text(
                           title,
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: 14.5,
                             fontWeight: FontWeight.w600,
                             color: context.appTextPrimary,
                           ),
@@ -1100,7 +1509,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Text(
                           subtitle,
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             color: context.appTextSecondary,
                             height: 1.25,
                           ),
@@ -1109,24 +1518,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
 
-                  // Trailing
-                  if (trailing != null)
-                    trailing
-                  else if (trailingText != null) ...[
+                  // Trailing capsule pill
+                  if (trailingText != null) ...[
                     const SizedBox(width: 8),
                     Flexible(
-                      child: Text(
-                        trailingText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: context.appTextSecondary,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: highlightTrailing
+                              ? context.appAccent.withValues(alpha: 0.16)
+                              : (isDark
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : context.appInputFill),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: highlightTrailing
+                                ? context.appAccent.withValues(alpha: 0.42)
+                                : (isDark
+                                    ? Colors.white.withValues(alpha: 0.10)
+                                    : context.appBorder),
+                            width: 1,
+                          ),
+                        ),
+                        child: Text(
+                          trailingText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: highlightTrailing
+                                ? context.appAccent
+                                : context.appTextSecondary,
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 6),
                     Icon(
                       Icons.chevron_right_rounded,
                       size: 18,
@@ -1143,7 +1572,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
         ),
-        if (showDivider) const Divider(height: 1, indent: 64, endIndent: 16),
+        if (showDivider)
+          Divider(
+            height: 1,
+            indent: 67,
+            endIndent: 16,
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.07)
+                : context.appBorder,
+          ),
       ],
     );
   }
@@ -1230,12 +1667,12 @@ Future<bool?> showLogoutConfirmationDialog(
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                               colors: [
-                                AppColors.expense.withAlpha(32),
-                                AppColors.expense.withAlpha(12),
+                                dialogContext.appExpense.withAlpha(38),
+                                dialogContext.appExpense.withAlpha(14),
                               ],
                             ),
                             border: Border.all(
-                              color: AppColors.expense.withAlpha(55),
+                              color: dialogContext.appExpense.withAlpha(65),
                               width: 1.2,
                             ),
                           ),
@@ -1244,12 +1681,12 @@ Future<bool?> showLogoutConfirmationDialog(
                               width: 48,
                               height: 48,
                               decoration: BoxDecoration(
-                                color: AppColors.expense.withAlpha(28),
+                                color: dialogContext.appExpense.withAlpha(32),
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(
+                              child: Icon(
                                 Icons.logout_rounded,
-                                color: AppColors.expense,
+                                color: dialogContext.appExpense,
                                 size: 24,
                               ),
                             ),
@@ -1268,10 +1705,10 @@ Future<bool?> showLogoutConfirmationDialog(
                                 width: 1,
                               ),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.cloud_done_rounded,
                               size: 14,
-                              color: AppColors.income,
+                              color: dialogContext.appIncome,
                             ),
                           ),
                         ),
@@ -1345,10 +1782,11 @@ Future<bool?> showLogoutConfirmationDialog(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 10),
                       decoration: BoxDecoration(
-                        color: AppColors.income.withAlpha(isDark ? 22 : 15),
+                        color: dialogContext.appIncome
+                            .withAlpha(isDark ? 24 : 15),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: AppColors.income.withAlpha(60),
+                          color: dialogContext.appIncome.withAlpha(65),
                         ),
                       ),
                       child: Row(
@@ -1357,13 +1795,13 @@ Future<bool?> showLogoutConfirmationDialog(
                             width: 28,
                             height: 28,
                             decoration: BoxDecoration(
-                              color: AppColors.income.withAlpha(30),
+                              color: dialogContext.appIncome.withAlpha(32),
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.verified_user_outlined,
                               size: 16,
-                              color: AppColors.income,
+                              color: dialogContext.appIncome,
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -1421,7 +1859,7 @@ Future<bool?> showLogoutConfirmationDialog(
                               minimumSize: const Size(0, 46),
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 12, vertical: 12),
-                              backgroundColor: AppColors.expense,
+                              backgroundColor: dialogContext.appExpense,
                               foregroundColor: Colors.white,
                               elevation: 0,
                               shape: RoundedRectangleBorder(

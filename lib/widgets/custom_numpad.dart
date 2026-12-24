@@ -89,11 +89,24 @@ class _CustomNumpadState extends State<CustomNumpad> {
   @override
   Widget build(BuildContext context) {
     final value = _numericValue;
+    final isDark = context.isDarkMode;
+    final accentColor = context.appAccent;
+    final expenseColor = context.appExpense;
+    final confirmFg = accentColor.computeLuminance() > 0.24
+        ? AppColors.darkBackground
+        : Colors.white;
 
     return Container(
       decoration: BoxDecoration(
-        color: context.appCard,
+        color: isDark ? AppColors.darkSurface : context.appCard,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: isDark
+            ? Border(
+                top: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.14),
+                ),
+              )
+            : null,
       ),
       child: SafeArea(
         child: SingleChildScrollView(
@@ -109,7 +122,9 @@ class _CustomNumpadState extends State<CustomNumpad> {
                   height: 4,
                   margin: const EdgeInsets.only(bottom: 10),
                   decoration: BoxDecoration(
-                    color: context.appBorder,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.24)
+                        : context.appBorder,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -133,9 +148,23 @@ class _CustomNumpadState extends State<CustomNumpad> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
-                    color: context.appInputFill,
+                    gradient: isDark
+                        ? const LinearGradient(
+                            colors: [Color(0xFF15223D), Color(0xFF0C1426)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          )
+                        : null,
+                    color: isDark ? null : context.appInputFill,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: context.appBorder, width: 1.2),
+                    border: Border.all(
+                      color: isDark
+                          ? accentColor.withValues(
+                              alpha: _raw.isNotEmpty ? 0.55 : 0.25,
+                            )
+                          : context.appBorder,
+                      width: 1.2,
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -149,10 +178,10 @@ class _CustomNumpadState extends State<CustomNumpad> {
                               alignment: Alignment.centerRight,
                               child: Text(
                                 '$_display ₫',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 28,
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.primaryLight,
+                                  color: accentColor,
                                   letterSpacing: -0.5,
                                 ),
                               ),
@@ -255,14 +284,23 @@ class _CustomNumpadState extends State<CustomNumpad> {
                       width: 68,
                       height: 46,
                       child: Material(
-                        color: AppColors.expenseBackground,
-                        borderRadius: BorderRadius.circular(12),
+                        color: isDark
+                            ? expenseColor.withValues(alpha: 0.18)
+                            : AppColors.expenseBackground,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(
+                            color: expenseColor.withValues(
+                              alpha: isDark ? 0.45 : 0.25,
+                            ),
+                          ),
+                        ),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(12),
                           onTap: () => _onKey('DEL'),
-                          child: const Center(
+                          child: Center(
                             child: Icon(Icons.backspace_outlined,
-                                color: AppColors.expense, size: 20),
+                                color: expenseColor, size: 20),
                           ),
                         ),
                       ),
@@ -275,8 +313,8 @@ class _CustomNumpadState extends State<CustomNumpad> {
                         child: ElevatedButton(
                           onPressed: _confirm,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
+                            backgroundColor: accentColor,
+                            foregroundColor: confirmFg,
                             elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
@@ -291,7 +329,7 @@ class _CustomNumpadState extends State<CustomNumpad> {
                                 : context.tr('common_confirm'),
                             style: const TextStyle(
                               fontSize: 14,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -320,9 +358,19 @@ class _QuickAmountChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = context.isDarkMode;
+    final accentColor = context.appAccent;
+
     return Material(
-      color: context.appInputFill,
-      borderRadius: BorderRadius.circular(20),
+      color: isDark ? AppColors.darkInputFill : context.appInputFill,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: isDark
+              ? accentColor.withValues(alpha: 0.30)
+              : context.appBorder,
+        ),
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: onTap,
@@ -333,7 +381,7 @@ class _QuickAmountChip extends StatelessWidget {
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
-              color: context.appTextSecondary,
+              color: isDark ? accentColor : context.appTextSecondary,
             ),
           ),
         ),
@@ -355,19 +403,36 @@ class _NumpadKey extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Color? textColor = context.appTextPrimary;
-    Color? bgColor = context.appInputFill;
+    final isDark = context.isDarkMode;
+    final expenseColor = context.appExpense;
+    final accentColor = context.appAccent;
+
+    Color textColor = context.appTextPrimary;
+    Color bgColor = isDark ? AppColors.darkInputFill : context.appInputFill;
+    Color borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.10)
+        : context.appBorder.withValues(alpha: 0.65);
 
     if (label == 'C') {
-      textColor = AppColors.expense;
-      bgColor = AppColors.expenseBackground;
+      textColor = expenseColor;
+      bgColor = isDark
+          ? expenseColor.withValues(alpha: 0.18)
+          : AppColors.expenseBackground;
+      borderColor = expenseColor.withValues(alpha: isDark ? 0.45 : 0.25);
     } else if (label == '000') {
-      textColor = AppColors.primaryLight;
+      textColor = accentColor;
+      bgColor = isDark
+          ? accentColor.withValues(alpha: 0.14)
+          : context.appInputFill;
+      borderColor = accentColor.withValues(alpha: isDark ? 0.42 : 0.22);
     }
 
     return Material(
       color: bgColor,
-      borderRadius: BorderRadius.circular(12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: borderColor),
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,

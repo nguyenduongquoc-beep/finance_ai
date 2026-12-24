@@ -102,6 +102,7 @@ class WalletCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = WalletTypeStyle.of(wallet.type);
+    final accentColor = context.isDarkMode ? style.onDarkColor : style.color;
     final isNegative = wallet.balance < 0;
     final hasDesc = wallet.description != null && wallet.description!.trim().isNotEmpty;
     final share = shareOfTotal.clamp(0.0, 1.0);
@@ -122,10 +123,26 @@ class WalletCard extends StatelessWidget {
                   width: 46,
                   height: 46,
                   decoration: BoxDecoration(
-                    color: style.color.withAlpha(context.isDarkMode ? 45 : 28),
+                    color: accentColor.withValues(
+                      alpha: context.isDarkMode ? 0.18 : 0.11,
+                    ),
                     borderRadius: BorderRadius.circular(14),
+                    border: context.isDarkMode
+                        ? Border.all(
+                            color: accentColor.withValues(alpha: 0.42),
+                            width: 1.15,
+                          )
+                        : null,
+                    boxShadow: context.isDarkMode
+                        ? [
+                            BoxShadow(
+                              color: accentColor.withValues(alpha: 0.20),
+                              blurRadius: 12,
+                            ),
+                          ]
+                        : null,
                   ),
-                  child: Icon(style.icon, color: style.color, size: 23),
+                  child: Icon(style.icon, color: accentColor, size: 23),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -169,7 +186,9 @@ class WalletCard extends StatelessWidget {
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 16,
-                        color: isNegative ? AppColors.expense : context.appTextPrimary,
+                        color: isNegative
+                            ? context.appExpense
+                            : context.appTextPrimary,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -197,8 +216,10 @@ class WalletCard extends StatelessWidget {
                       child: LinearProgressIndicator(
                         value: share,
                         minHeight: 5,
-                        backgroundColor: context.appInputFill,
-                        valueColor: AlwaysStoppedAnimation<Color>(style.color),
+                        backgroundColor: context.isDarkMode
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : context.appInputFill,
+                        valueColor: AlwaysStoppedAnimation<Color>(accentColor),
                       ),
                     ),
                   ),

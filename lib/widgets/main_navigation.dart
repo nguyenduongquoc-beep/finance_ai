@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../utils/constants.dart';
@@ -78,65 +79,118 @@ class _MainNavigationState extends State<MainNavigation> {
     setState(() => _currentIndex = index);
   }
 
-  Widget _buildNavItem(int index, IconData inactiveIcon, IconData activeIcon, String label) {
+  Widget _buildNavItem(
+      int index, IconData inactiveIcon, IconData activeIcon, String label) {
     final isSelected = _currentIndex == index;
-    final color = isSelected
-        ? AppColors.primary
-        : context.appTextSecondary;
+    final isDark = context.isDarkMode;
+    final activeColor = isDark ? AppColors.neonCyan : AppColors.primary;
+    final color = isSelected ? activeColor : context.appTextSecondary;
 
     return Expanded(
       child: InkWell(
         onTap: () => _onTabTapped(index),
         splashColor: Colors.transparent,
         highlightColor: Colors.transparent,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              isSelected ? activeIcon : inactiveIcon,
-              color: color,
-              size: 24,
-            ),
-            const SizedBox(height: 4),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 11,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                decoration: isSelected && isDark
+                    ? BoxDecoration(
+                        color: AppColors.neonCyan.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.neonCyan.withValues(alpha: 0.18),
+                            blurRadius: 10,
+                          ),
+                        ],
+                      )
+                    : null,
+                child: Icon(
+                  isSelected ? activeIcon : inactiveIcon,
+                  color: color,
+                  size: 21,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 11,
+                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildAddButton() {
+    final isDark = context.isDarkMode;
     return Expanded(
       child: Center(
-        child: InkWell(
-          onTap: () => _onTabTapped(2),
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: AppColors.primary,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(
-              Icons.add_rounded,
-              color: Colors.white,
-              size: 26,
+        child: Semantics(
+          button: true,
+          label: context.tr('nav_add'),
+          child: InkWell(
+            onTap: () => _onTabTapped(2),
+            borderRadius: BorderRadius.circular(15),
+            child: Container(
+              width: 46,
+              height: 44,
+              decoration: BoxDecoration(
+                color: isDark ? null : AppColors.primary,
+                gradient: isDark
+                    ? const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [AppColors.neonCyan, AppColors.violetGlow],
+                      )
+                    : null,
+                borderRadius: BorderRadius.circular(15),
+                border: isDark
+                    ? Border.all(
+                        color: Colors.white.withValues(alpha: 0.35),
+                        width: 1,
+                      )
+                    : null,
+                boxShadow: isDark
+                    ? [
+                        BoxShadow(
+                          color: AppColors.neonCyan.withValues(alpha: 0.32),
+                          blurRadius: 14,
+                          offset: const Offset(0, 3),
+                        ),
+                        BoxShadow(
+                          color: AppColors.violetGlow.withValues(alpha: 0.28),
+                          blurRadius: 16,
+                          offset: const Offset(2, 4),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: const Icon(
+                Icons.add_rounded,
+                color: Colors.white,
+                size: 25,
+              ),
             ),
           ),
         ),
@@ -192,35 +246,57 @@ class _MainNavigationState extends State<MainNavigation> {
           ),
           bottomNavigationBar: hideBottomNav
               ? null
-              : Container(
-                  decoration: BoxDecoration(
-                    color: context.appCard,
-                    border: Border(
-                        top: BorderSide(color: context.appBorder, width: 1)),
+              : ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(24),
                   ),
-                  child: SafeArea(
-                    top: false,
-                    child: SizedBox(
-                      height: 64,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _buildNavItem(0, Icons.home_outlined,
-                              Icons.home_rounded, context.tr('nav_home')),
-                          _buildNavItem(
-                              1,
-                              Icons.receipt_long_outlined,
-                              Icons.receipt_long_rounded,
-                              context.tr('nav_transactions')),
-                          _buildAddButton(),
-                          _buildNavItem(3, Icons.auto_awesome_outlined,
-                              Icons.auto_awesome_rounded, context.tr('nav_ai')),
-                          _buildNavItem(
-                              4,
-                              Icons.person_outline_rounded,
-                              Icons.person_rounded,
-                              context.tr('nav_profile')),
-                        ],
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: context.isDarkMode ? 16 : 0,
+                      sigmaY: context.isDarkMode ? 16 : 0,
+                    ),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: context.isDarkMode
+                            ? const Color(0xFF0B1222).withValues(alpha: 0.88)
+                            : context.appCard,
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(24),
+                        ),
+                        border: Border(
+                          top: BorderSide(
+                            color: context.isDarkMode
+                                ? Colors.white.withValues(alpha: 0.12)
+                                : context.appBorder,
+                            width: 1,
+                          ),
+                        ),
+                      ),
+                      child: SafeArea(
+                        top: false,
+                        child: SizedBox(
+                          height: 64,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              _buildNavItem(0, Icons.home_outlined,
+                                  Icons.home_rounded, context.tr('nav_home')),
+                              _buildNavItem(
+                                  1,
+                                  Icons.receipt_long_outlined,
+                                  Icons.receipt_long_rounded,
+                                  context.tr('nav_transactions')),
+                              _buildAddButton(),
+                              _buildNavItem(3, Icons.auto_awesome_outlined,
+                                  Icons.auto_awesome_rounded, context.tr('nav_ai')),
+                              _buildNavItem(
+                                  4,
+                                  Icons.person_outline_rounded,
+                                  Icons.person_rounded,
+                                  context.tr('nav_profile')),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),

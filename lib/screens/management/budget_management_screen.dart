@@ -129,17 +129,29 @@ class _BudgetManagementScreenState extends State<BudgetManagementScreen> {
   }) {
     Widget chip(_BudgetFilter f, String label, int count, Color color) {
       final selected = _filter == f;
+      final isDark = context.isDarkMode;
+      final selectedFg = color.computeLuminance() > 0.24
+          ? AppColors.darkBackground
+          : Colors.white;
       return Padding(
         padding: const EdgeInsets.only(right: 8),
         child: ChoiceChip(
           showCheckmark: false,
           selected: selected,
+          backgroundColor: isDark ? AppColors.darkInputFill : null,
           selectedColor: color,
+          side: BorderSide(
+            color: selected
+                ? color
+                : (isDark
+                    ? Colors.white.withValues(alpha: 0.14)
+                    : context.appBorder),
+          ),
           label: Text('$label · $count'),
           labelStyle: TextStyle(
             fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: selected ? Colors.white : context.appTextPrimary,
+            fontWeight: FontWeight.w700,
+            color: selected ? selectedFg : context.appTextPrimary,
           ),
           onSelected: (_) => setState(() => _filter = f),
         ),
@@ -151,16 +163,19 @@ class _BudgetManagementScreenState extends State<BudgetManagementScreen> {
       child: Row(
         children: [
           chip(_BudgetFilter.all, context.tr('common_all'), total,
-              AppColors.primary),
+              context.appAccent),
           if (over > 0)
             chip(_BudgetFilter.over, context.tr('bud_mgmt_filter_over'), over,
-                AppColors.expense),
+                context.appExpense),
           if (near > 0)
-            chip(_BudgetFilter.near, context.tr('budget_card_near'), near,
-                AppColors.warning),
+            chip(
+                _BudgetFilter.near,
+                context.tr('budget_card_near'),
+                near,
+                context.isDarkMode ? AppColors.goldGlow : AppColors.warning),
           if (safe > 0)
             chip(_BudgetFilter.safe, context.tr('budget_card_safe'), safe,
-                AppColors.income),
+                context.appIncome),
         ],
       ),
     );
@@ -175,7 +190,7 @@ class _BudgetManagementScreenState extends State<BudgetManagementScreen> {
         .subtract(const Duration(seconds: 1));
 
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: context.appBackground,
       appBar: AppBar(
         title: Text(context.tr('bud_mgmt_title')),
         leading: IconButton(
@@ -207,7 +222,9 @@ class _BudgetManagementScreenState extends State<BudgetManagementScreen> {
                     return StreamErrorWidget(error: txSnap.error.toString());
                   }
                   if (!budgetSnap.hasData || !txSnap.hasData) {
-                    return const Center(child: CircularProgressIndicator());
+                    return Center(
+                        child: CircularProgressIndicator(
+                            color: context.appAccent));
                   }
 
                   final monthTx = txSnap.data ?? [];
@@ -322,9 +339,14 @@ class _BudgetManagementScreenState extends State<BudgetManagementScreen> {
                           width: double.infinity,
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                           decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.surface,
+                            color: context.isDarkMode
+                                ? AppColors.darkSurface
+                                : Theme.of(context).colorScheme.surface,
                             border: Border(
-                                top: BorderSide(color: context.appBorder)),
+                                top: BorderSide(
+                                    color: context.isDarkMode
+                                        ? Colors.white.withValues(alpha: 0.12)
+                                        : context.appBorder)),
                           ),
                           child: AppButton(
                             text: context.tr('bud_mgmt_setup_btn'),
@@ -375,11 +397,23 @@ class _BudgetHero extends StatelessWidget {
     final perDay =
         (daysLeft != null && remaining > 0) ? remaining / daysLeft : null;
 
+    final isDark = context.isDarkMode;
     final List<Color> gradient = isOver
-        ? const [Color(0xFFD0584C), Color(0xFF7E2620)]
+        ? (isDark
+            ? const [Color(0xFF5C1E2A), Color(0xFF2D1224), Color(0xFF16132B)]
+            : const [Color(0xFFD0584C), Color(0xFF7E2620)])
         : isNear
-            ? const [Color(0xFFC58A2B), Color(0xFF7A4E10)]
-            : const [Color(0xFF2A86A6), Color(0xFF14485B)];
+            ? (isDark
+                ? const [Color(0xFF563914), Color(0xFF2E1F18), Color(0xFF17162E)]
+                : const [Color(0xFFC58A2B), Color(0xFF7A4E10)])
+            : (isDark
+                ? const [Color(0xFF0A3244), Color(0xFF0E1D3B), Color(0xFF1A143A)]
+                : const [Color(0xFF2A86A6), Color(0xFF14485B)]);
+    final Color heroBorderAccent = isOver
+        ? AppColors.coralBright
+        : isNear
+            ? AppColors.goldGlow
+            : AppColors.neonCyan;
 
     final String statusText = isOver
         ? context.tr('bud_mgmt_status_over')
@@ -401,6 +435,13 @@ class _BudgetHero extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: gradient,
         ),
+        border: isDark
+            ? Border.all(
+                color: heroBorderAccent.withValues(alpha: 0.36),
+                width: 1.15,
+              )
+            : null,
+        boxShadow: isDark ? AppColors.heroShadow(isDark: true) : null,
       ),
       child: Stack(
         children: [
@@ -525,6 +566,7 @@ class _BudgetHero extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _heroStat(
+                      context,
                       isOver
                           ? context.tr('bud_mgmt_over_label')
                           : context.tr('bud_mgmt_remaining_label'),
@@ -534,6 +576,7 @@ class _BudgetHero extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: _heroStat(
+                      context,
                       daysLeft != null
                           ? context.tr('bud_mgmt_daily_left',
                               params: {'days': '$daysLeft'})
@@ -555,12 +598,18 @@ class _BudgetHero extends StatelessWidget {
     );
   }
 
-  Widget _heroStat(String label, String value) {
+  Widget _heroStat(BuildContext context, String label, String value) {
+    final isDark = context.isDarkMode;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.white.withAlpha(30),
+        color: isDark
+            ? AppColors.darkBackground.withValues(alpha: 0.42)
+            : Colors.white.withAlpha(30),
         borderRadius: BorderRadius.circular(14),
+        border: isDark
+            ? Border.all(color: Colors.white.withValues(alpha: 0.10))
+            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -612,11 +661,27 @@ class _EmptyBudgets extends StatelessWidget {
               width: 72,
               height: 72,
               decoration: BoxDecoration(
-                color: AppColors.primary.withAlpha(24),
+                color: context.appAccent.withValues(
+                  alpha: context.isDarkMode ? 0.14 : 0.10,
+                ),
                 shape: BoxShape.circle,
+                border: context.isDarkMode
+                    ? Border.all(
+                        color: context.appAccent.withValues(alpha: 0.36),
+                        width: 1.2,
+                      )
+                    : null,
+                boxShadow: context.isDarkMode
+                    ? [
+                        BoxShadow(
+                          color: context.appAccent.withValues(alpha: 0.16),
+                          blurRadius: 22,
+                        ),
+                      ]
+                    : null,
               ),
-              child: const Icon(Icons.savings_rounded,
-                  size: 34, color: AppColors.primary),
+              child: Icon(Icons.savings_rounded,
+                  size: 34, color: context.appAccent),
             ),
             const SizedBox(height: 18),
             Text(
@@ -640,10 +705,16 @@ class _EmptyBudgets extends StatelessWidget {
               child: ElevatedButton.icon(
                 onPressed: onSetup,
                 icon: const Icon(Icons.add_rounded),
-                label: Text(context.tr('bud_mgmt_setup_now')),
+                label: Text(
+                  context.tr('bud_mgmt_setup_now'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
+                  backgroundColor: context.appAccent,
+                  foregroundColor: context.isDarkMode
+                      ? AppColors.darkBackground
+                      : Colors.white,
+                  elevation: context.isDarkMode ? 0 : null,
                 ),
               ),
             ),

@@ -32,14 +32,30 @@ class AppEmptyState extends StatelessWidget {
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
                 color: context.isDarkMode
-                    ? AppColors.slate800
+                    ? context.appAccent.withValues(alpha: 0.14)
                     : AppColors.slate100,
                 shape: BoxShape.circle,
+                border: context.isDarkMode
+                    ? Border.all(
+                        color: context.appAccent.withValues(alpha: 0.34),
+                        width: 1.2,
+                      )
+                    : null,
+                boxShadow: context.isDarkMode
+                    ? [
+                        BoxShadow(
+                          color: context.appAccent.withValues(alpha: 0.16),
+                          blurRadius: 22,
+                        ),
+                      ]
+                    : null,
               ),
               child: Icon(
                 icon,
                 size: 40,
-                color: context.appTextSecondary,
+                color: context.isDarkMode
+                    ? context.appAccent
+                    : context.appTextSecondary,
               ),
             ),
             const SizedBox(height: 16),
@@ -71,22 +87,24 @@ class AppEmptyState extends StatelessWidget {
                   actionText!,
                   style: const TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 0.2,
                   ),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  elevation: 2,
-                  shadowColor: AppColors.primary.withValues(alpha: 0.3),
+                  backgroundColor: context.appAccent,
+                  foregroundColor: context.isDarkMode
+                      ? AppColors.darkBackground
+                      : Colors.white,
+                  elevation: context.isDarkMode ? 0 : 2,
+                  shadowColor: context.appAccent.withValues(alpha: 0.35),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 24,
                     vertical: 12,
                   ),
                   minimumSize: const Size(160, 46),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                 ),
               ),

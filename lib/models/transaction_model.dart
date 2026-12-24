@@ -18,6 +18,8 @@ class AppTransaction {
   final DateTime date;
   final String? recurringScheduleId; // MỚI — ID lịch giao dịch định kỳ (nếu có)
   final String? recurringOccurrenceKey; // MỚI — Khóa kỳ hạn, VD "2026-09-30"
+  final Map<String, dynamic>?
+      receiptDetails; // Dữ liệu hóa đơn/biên lai có cấu trúc từ OCR
 
   AppTransaction({
     required this.transactionId,
@@ -34,6 +36,7 @@ class AppTransaction {
     required this.date,
     this.recurringScheduleId,
     this.recurringOccurrenceKey,
+    this.receiptDetails,
   });
 
   factory AppTransaction.fromMap(Map<String, dynamic> map, String id) {
@@ -52,6 +55,9 @@ class AppTransaction {
       date: map['date'] != null ? DateTime.parse(map['date']) : DateTime.now(),
       recurringScheduleId: map['recurringScheduleId'],
       recurringOccurrenceKey: map['recurringOccurrenceKey'],
+      receiptDetails: map['receiptDetails'] is Map
+          ? Map<String, dynamic>.from(map['receiptDetails'] as Map)
+          : null,
     );
   }
 
@@ -70,6 +76,7 @@ class AppTransaction {
       'date': date.toIso8601String(),
       'recurringScheduleId': recurringScheduleId,
       'recurringOccurrenceKey': recurringOccurrenceKey,
+      'receiptDetails': receiptDetails,
     };
   }
 }

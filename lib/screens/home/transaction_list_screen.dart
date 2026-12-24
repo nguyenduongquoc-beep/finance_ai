@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/transaction_model.dart';
 import '../../models/category_model.dart';
+import '../../models/receipt_info.dart';
 import '../../models/wallet_model.dart';
 import '../../services/firestore_service.dart';
 import '../../services/financial_export_service.dart';
@@ -1886,7 +1887,7 @@ class TransactionSearchFilterHelper {
     final normQuery =
         TransactionIntelligenceService.removeVietnameseDiacritics(cleanQuery);
 
-    // 1. So khớp Ghi chú (Note) & biến thể song ngữ cho giao dịch mục tiêu tiết kiệm
+    // 1. So khớp Ghi chú (Note), Địa điểm & Chi tiết hóa đơn OCR
     if (tx.note != null && tx.note!.isNotEmpty) {
       for (final variant in TransactionNoteLocalizationHelper.allSearchVariants(
         tx,
@@ -1896,6 +1897,25 @@ class TransactionSearchFilterHelper {
         final normNote =
             TransactionIntelligenceService.removeVietnameseDiacritics(variant);
         if (lowerNote.contains(lowerQuery) || normNote.contains(normQuery)) {
+          return true;
+        }
+      }
+    }
+    if (tx.location != null && tx.location!.isNotEmpty) {
+      final lowerLoc = tx.location!.toLowerCase();
+      final normLoc = TransactionIntelligenceService.removeVietnameseDiacritics(
+          tx.location!);
+      if (lowerLoc.contains(lowerQuery) || normLoc.contains(normQuery)) {
+        return true;
+      }
+    }
+    if (tx.receiptDetails != null) {
+      final tokens = ReceiptInfo.fromJson(tx.receiptDetails!).searchableTokens();
+      for (final token in tokens) {
+        final lowerTok = token.toLowerCase();
+        final normTok =
+            TransactionIntelligenceService.removeVietnameseDiacritics(token);
+        if (lowerTok.contains(lowerQuery) || normTok.contains(normQuery)) {
           return true;
         }
       }

@@ -2,100 +2,189 @@ import 'package:flutter/material.dart';
 
 /// ============================================================
 /// APP CONSTANTS & DESIGN SYSTEM TOKENS
-/// Ngôn ngữ thiết kế: phẳng, trung tính, MỘT màu nhấn duy nhất.
-/// Không gradient, không shadow; phân tách bằng viền hairline.
+/// Hỗ trợ song song Light Mode Editorial (#F6F6F4) cho Admin Web
+/// và Luxury Dark-Mode Fintech Glassmorphism (#080D1A) chuẩn UI-UX Pro Max.
 /// ============================================================
 class AppColors {
-  // Màu nhấn duy nhất (Petrol) — đủ tương phản trên cả nền sáng và tối.
-  static const Color primary = Color(0xFF1F6F8B);
-  static const Color primaryLight = Color(0xFF2B87A8);
-  static const Color primaryAccent = Color(0xFF1F6F8B);
-  static const Color secondary = Color(0xFF3E9BB9);
+  // Màu nhấn chính (Light Mode: Deep Petrol) — giữ tương phản cao trên nền sáng.
+  static const Color primary = Color(0xFF0E3A43);
+  static const Color primaryLight = Color(0xFF155360);
+  static const Color primaryAccent = Color(0xFF0E3A43);
+  static const Color secondary = Color(0xFF5A7684);
 
-  // Semantic: dịu, ít bão hòa để số liệu dễ đọc lâu
-  static const Color income = Color(0xFF2E8B57);
-  static const Color incomeBackground = Color(0xFFEAF4EE);
-  static const Color expense = Color(0xFFC0453A);
-  static const Color expenseBackground = Color(0xFFF8ECEA);
-  static const Color warning = Color(0xFFB7791F);
-  static const Color warningBackground = Color(0xFFF8F1E3);
-  static const Color info = Color(0xFF1F6F8B);
-  static const Color infoBackground = Color(0xFFE6F0F4);
+  // Bề mặt Hero Card & Aurora Dark Mode
+  static const Color heroStart = Color(0xFF0A3649);
+  static const Color heroMid = Color(0xFF0D2542);
+  static const Color heroEnd = Color(0xFF221849);
+  static const Color auroraMint = Color(0xFF10B981);
+  static const Color heroCoral = Color(0xFFFF6B6B);
 
-  // AI dùng chung màu nhấn, không còn bảng màu tím riêng.
-  static const Color aiAccent = Color(0xFF1F6F8B);
-  static const Color aiGradientStart = Color(0xFF1F6F8B);
-  static const Color aiGradientEnd = Color(0xFF1F6F8B);
-  static const Color aiBackgroundLight = Color(0xFFE6F0F4);
+  // Neon Luminous Accents cho Luxury Dark Mode Fintech (WCAG AA >= 4.5:1)
+  static const Color neonCyan = Color(0xFF00E5FF);
+  static const Color emeraldGlow = Color(0xFF10B981);
+  static const Color emeraldBright = Color(0xFF34D399);
+  static const Color coralGlow = Color(0xFFFF5252);
+  static const Color coralBright = Color(0xFFFF6B6B);
+  static const Color violetGlow = Color(0xFF8B5CF6);
+  static const Color violetTextDark = Color(0xFFC4B5FD);
+  static const Color goldGlow = Color(0xFFF59E0B);
 
-  // Thang trung tính ấm (tên giữ nguyên để tương thích)
+  // Semantic Light Mode: dịu mắt, đạt chuẩn tương phản WCAG AA trên nền sáng
+  static const Color income = Color(0xFF157F58);
+  static const Color incomeBackground = Color(0xFFEDF7F2);
+  static const Color expense = Color(0xFFB93838);
+  static const Color expenseBackground = Color(0xFFFDF2F2);
+  static const Color warning = Color(0xFFC2823A);
+  static const Color warningBackground = Color(0xFFFBF5EB);
+  static const Color info = Color(0xFF0E3A43);
+  static const Color infoBackground = Color(0xFFEDF3F5);
+
+  // Điểm nhấn AI
+  static const Color aiAccent = Color(0xFF43497A);
+  static const Color aiGradientStart = Color(0xFF8B5CF6);
+  static const Color aiGradientEnd = Color(0xFF6366F1);
+  static const Color aiBackgroundLight = Color(0xFFF4F5FA);
+  static const Color aiBorderLight = Color(0xFFDCE0EE);
+
+  // Thang trung tính Warm Paper Canvas & Slate
   static const Color slate50 = Color(0xFFF6F6F4);
-  static const Color slate100 = Color(0xFFEEEEEB);
-  static const Color slate200 = Color(0xFFE2E2DE);
-  static const Color slate300 = Color(0xFFCFCFCA);
-  static const Color slate400 = Color(0xFF9A9B96);
-  static const Color slate500 = Color(0xFF6D6E69);
-  static const Color slate600 = Color(0xFF52534F);
-  static const Color slate700 = Color(0xFF2B2E2C);
-  static const Color slate800 = Color(0xFF1B1D1C);
-  static const Color slate900 = Color(0xFF121413);
+  static const Color slate100 = Color(0xFFF1F1EC);
+  static const Color slate200 = Color(0xFFE4E5E0);
+  static const Color slate300 = Color(0xFFD5D7D0);
+  static const Color slate400 = Color(0xFF8C929B);
+  static const Color slate500 = Color(0xFF5E6670);
+  static const Color slate600 = Color(0xFF3E454D);
+  static const Color slate700 = Color(0xFF22304F);
+  static const Color slate800 = Color(0xFF10192E);
+  static const Color slate900 = Color(0xFF080D1A);
 
   // Dynamic Theme Colors via BuildContext (Theme.of(context))
   static Color getBackground(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark ? slate900 : slate50;
+    return Theme.of(context).brightness == Brightness.dark
+        ? darkBackground
+        : slate50;
   }
 
   static Color getCard(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark
-        ? slate800
+        ? darkCard
         : Colors.white;
   }
 
   static Color getTextPrimary(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFFEDEEEC)
-        : const Color(0xFF1A1C1B);
+        ? darkTextPrimary
+        : const Color(0xFF14181C);
   }
 
   static Color getTextSecondary(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF9DA19C)
+        ? darkTextSecondary
         : slate500;
   }
 
   static Color getBorder(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark ? slate700 : slate200;
+    return Theme.of(context).brightness == Brightness.dark
+        ? darkDivider
+        : slate200;
   }
 
   static Color getInputFill(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark
-        ? slate700
+        ? darkInputFill
         : slate100;
+  }
+
+  static Color getAccent(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? neonCyan
+        : primary;
+  }
+
+  static Color getIncome(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? emeraldBright
+        : income;
+  }
+
+  static Color getExpense(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? coralBright
+        : expense;
+  }
+
+  static Color getAiAccent(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? violetGlow
+        : aiAccent;
+  }
+
+  static Color getAiText(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? violetTextDark
+        : aiAccent;
+  }
+
+  /// Bóng đổ sang trọng nhẹ cho thẻ kính Dark Mode; Light Mode giữ phẳng hairline.
+  static List<BoxShadow> cardShadow(BuildContext context, {Color? tint}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (isDark) {
+      return [
+        BoxShadow(
+          color: (tint ?? Colors.black).withValues(alpha: tint != null ? 0.22 : 0.34),
+          blurRadius: 18,
+          spreadRadius: -2,
+          offset: const Offset(0, 8),
+        ),
+      ];
+    }
+    return const <BoxShadow>[];
+  }
+
+  /// Bóng đổ phát sáng dịu nhẹ cho Hero Card Dark Mode; Light Mode giữ phẳng.
+  static List<BoxShadow> heroShadow({bool isDark = false}) {
+    if (!isDark) return const <BoxShadow>[];
+    return [
+      BoxShadow(
+        color: neonCyan.withValues(alpha: 0.14),
+        blurRadius: 28,
+        spreadRadius: -4,
+        offset: const Offset(0, 12),
+      ),
+      BoxShadow(
+        color: violetGlow.withValues(alpha: 0.14),
+        blurRadius: 24,
+        spreadRadius: -6,
+        offset: const Offset(10, 14),
+      ),
+    ];
   }
 
   // Màn Auth & Fixed Light/Dark Themes
   static const Color fixedLightBackground = Color(0xFFF6F6F4);
   static const Color fixedLightCard = Colors.white;
-  static const Color fixedLightTextPrimary = Color(0xFF1A1C1B);
-  static const Color fixedLightTextSecondary = Color(0xFF6D6E69);
+  static const Color fixedLightTextPrimary = Color(0xFF14181C);
+  static const Color fixedLightTextSecondary = Color(0xFF5E6670);
 
-  static const Color darkBackground = Color(0xFF121413);
-  static const Color darkSurface = Color(0xFF1B1D1C);
-  static const Color darkCard = Color(0xFF1B1D1C);
-  static const Color accentGreen = Color(0xFF2E8B57);
-  static const Color glowGreen = Color(0xFF4FAE7B);
-  static const Color darkTextPrimary = Color(0xFFEDEEEC);
-  static const Color darkTextSecondary = Color(0xFF9DA19C);
-  static const Color darkDivider = Color(0xFF2B2E2C);
+  static const Color darkBackground = Color(0xFF080D1A);
+  static const Color darkSurface = Color(0xFF0F172A);
+  static const Color darkCard = Color(0xFF10192E);
+  static const Color darkInputFill = Color(0xFF16223D);
+  static const Color accentGreen = Color(0xFF10B981);
+  static const Color glowGreen = Color(0xFF34D399);
+  static const Color darkTextPrimary = Color(0xFFF1F5F9);
+  static const Color darkTextSecondary = Color(0xFF94A3B8);
+  static const Color darkDivider = Color(0xFF22304F);
 
   // Màn Báo cáo AI (Hero card)
-  static const Color reportDark = Color(0xFF1B1D1C);
-  static const Color reportDarkGreenText = Color(0xFF2E8B57);
+  static const Color reportDark = Color(0xFF10192E);
+  static const Color reportDarkGreenText = Color(0xFF34D399);
 
   // Bo góc chuẩn toàn app
-  static const double radiusCard = 12;
-  static const double radiusControl = 10;
-  static const double radiusChip = 8;
+  static const double radiusHero = 24;
+  static const double radiusCard = 18;
+  static const double radiusControl = 12;
+  static const double radiusChip = 10;
 }
 
 /// Extension tiện ích truy xuất màu & theme ngắn gọn trong BuildContext
@@ -110,6 +199,11 @@ extension ContextThemeExtension on BuildContext {
   Color get appTextSecondary => AppColors.getTextSecondary(this);
   Color get appBorder => AppColors.getBorder(this);
   Color get appInputFill => AppColors.getInputFill(this);
+  Color get appAccent => AppColors.getAccent(this);
+  Color get appIncome => AppColors.getIncome(this);
+  Color get appExpense => AppColors.getExpense(this);
+  Color get appAiAccent => AppColors.getAiAccent(this);
+  Color get appAiText => AppColors.getAiText(this);
 }
 
 class AppStrings {

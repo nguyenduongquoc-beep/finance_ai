@@ -531,39 +531,39 @@ void main() {
       );
     });
 
-    // 17. Khôi phục ngữ cảnh khi chữ bị mờ (Cà Phê Sữa Đa Máy -> Cà Phê Sữa Đá Máy) và phân biệt dữ liệu suy luận
-    test('17. Contextual restoration of blurry item names and location with inference tracking', () {
+    // 17. Chuẩn hóa địa điểm không lặp chi nhánh, tránh false-positive isInferred trên chữ rõ, và giữ cờ suy luận từ AI
+    test('17. Deduplicates branch in resolvedLocation, tracks AI inferred flags cleanly, and formats full merchant + item note', () {
       final info = ReceiptInfo.fromJson({
-        'merchant': 'Kang Tea & Coffee - Bach Dang',
+        'documentType': 'retail_pos',
+        'merchant': 'Kang Tea & Coffee - Bạch Đằng',
         'total': 50000,
-        'date': '2026-11-13',
-        'address': 'Địa chỉ: 20 Bach Dang, Phu Cuong, Tp Thu Dau Mot, Binh Duong',
+        'date': '2026-11-13T17:20',
+        'address': 'Địa chỉ: 20 Bạch Đằng, Phú Cường, Tp Thủ Dầu Một, Bình Dương',
         'paymentMethod': 'Tiền mặt',
+        'isLocationInferred': true,
+        'inferredFields': ['Địa chỉ: chữ "Phú Cường" hơi mờ'],
         'items': [
           {
-            'description': 'Cà Phê Sữa Đa Máy',
+            'description': 'Cà Phê Sữa Đá\nMáy',
             'quantity': 2,
             'unitPrice': 25000,
             'amount': 50000,
+            'isInferred': true,
           },
         ],
       });
 
-      // Đã khôi phục "Cà Phê Sữa Đa Máy" -> "Cà Phê Sữa Đá Máy" và đánh dấu isInferred
       expect(info.items, isNotNull);
       expect(info.items!.first.description, equals('Cà Phê Sữa Đá Máy'));
       expect(info.items!.first.isInferred, isTrue);
+      expect(info.date, equals(DateTime(2026, 11, 13, 17, 20)));
+      expect(info.hasExplicitTime, isTrue);
 
-      // Đã khôi phục dấu địa điểm và kết hợp Tên cửa hàng + Địa chỉ hợp lý
-      expect(info.merchant, equals('Kang Tea & Coffee - Bạch Đằng'));
-      expect(
-        info.address,
-        equals('20 Bạch Đằng, Phú Cường, Tp Thủ Dầu Một, Bình Dương'),
-      );
+      // Địa điểm tự động bỏ phần "- Bạch Đằng" bị lặp với "20 Bạch Đằng"
       expect(
         info.resolvedLocation,
         equals(
-          'Kang Tea & Coffee - Bạch Đằng - 20 Bạch Đằng, Phú Cường, Tp Thủ Dầu Một, Bình Dương',
+          'Kang Tea & Coffee - 20 Bạch Đằng, Phú Cường, Tp Thủ Dầu Một, Bình Dương',
         ),
       );
       expect(info.isLocationInferred, isTrue);
@@ -571,8 +571,140 @@ void main() {
       expect(info.inferredFields, isNotEmpty);
       expect(
         info.buildFormattedNote(),
-        equals('Cà Phê Sữa Đá Máy: 2 x 25.000₫ = 50.000₫'),
+        equals('Kang Tea & Coffee - Bạch Đằng — Cà Phê Sữa Đá Máy: 2 x 25.000₫ = 50.000₫'),
       );
+
+      // Hóa đơn in chữ HOA rõ nét KHÔNG bị gắn nhầm cờ isInferred
+      final clearUppercase = ReceiptInfo.fromJson({
+        'merchant': 'HIGHLANDS COFFEE',
+        'total': 45000,
+        'address': '10 Bạch Đằng, Thủ Dầu Một, Bình Dương',
+        'items': [
+          {'description': 'CÀ PHÊ ĐÁ', 'quantity': 1, 'unitPrice': 45000, 'amount': 45000},
+        ],
+      });
+      expect(clearUppercase.hasInferredData, isFalse);
+      expect(clearUppercase.inferredFields, isEmpty);
+    });
+
+    // 18. Parse số tiền thập phân (.00 / ,00), ngoại tệ, ngày giờ và kiểm tra chênh lệch tổng
+    test('18. Parses .00 decimals, negative discounts, foreign currencies, HH:mm dates, and detects total mismatch', () {
+      expect(ReceiptInfo.parseAmountValue('50,000.00'), equals(50000));
+      expect(ReceiptInfo.parseAmountValue('50.000,00'), equals(50000));
+      expect(ReceiptInfo.parseAmountValue('14,107,500 VND'), equals(14107500));
+      expect(ReceiptInfo.parseAmountValue('-15.000', allowNegative: true), equals(-15000));
+      expect(ReceiptInfo.parseAmountValue(r'$19.99'), equals(19.99));
+
+      // Ngày không hợp lệ (31/02) không tự tràn sang 03/03
+      final invalidDateInfo = ReceiptInfo.fromJson({
+        'merchant': 'Test',
+        'total': 10000,
+        'date': '31/02/2026',
+      });
+      expect(invalidDateInfo.date, isNull);
+
+      // Hóa đơn có giảm giá, VAT, phí ship khớp tổng
+      final groceryBill = ReceiptInfo.fromJson({
+        'documentType': 'retail_pos',
+        'merchant': 'WinMart',
+        'total': '115,000.00',
+        'subtotal': 121500,
+        'discount': 15000,
+        'tax': 8500,
+        'receiptNumber': 'WM-9988',
+        'items': [
+          {'description': 'Mì Hảo Hảo', 'quantity': 5, 'unitPrice': 4500, 'amount': 22500},
+          {'description': 'Sữa tươi', 'quantity': 2, 'unitPrice': 32000, 'amount': 64000},
+          {'description': 'Nước rửa chén', 'quantity': 1, 'unitPrice': 35000, 'amount': 35000},
+        ],
+      });
+      expect(groceryBill.total, equals(115000));
+      expect(groceryBill.hasTotalMismatch, isFalse);
+      expect(groceryBill.buildFormattedNote(), contains('WinMart (#WM-9988) (3 món · 115.000₫)'));
+      expect(groceryBill.buildFormattedNote(), contains('• Mì Hảo Hảo: 5 x 4.500₫ = 22.500₫'));
+      expect(groceryBill.buildFormattedNote(), contains('Giảm giá: -15.000₫'));
+
+      // Lệch tổng -> bật cảnh báo hasTotalMismatch
+      final mismatchBill = ReceiptInfo.fromJson({
+        'merchant': 'Quán X',
+        'total': 5000,
+        'items': [
+          {'description': 'Phở bò', 'quantity': 1, 'unitPrice': 50000, 'amount': 50000},
+        ],
+      });
+      expect(mismatchBill.hasTotalMismatch, isTrue);
+    });
+
+    // 19. Biên lai chuyển khoản điện tử (như BIDV) và chống nhận nhầm từ khóa ngân hàng
+    test('19. Handles electronic bank transfer receipts and avoids false bank wallet matches on bakery/store names', () {
+      final bidvReceipt = ReceiptInfo.fromJson({
+        'documentType': 'bank_transfer',
+        'transactionType': 'expense',
+        'merchant': 'Truong Dai hoc Thu Dau Mot',
+        'counterpartyName': 'Truong Dai hoc Thu Dau Mot',
+        'counterpartyAccount': '6500465078',
+        'counterpartyBank': 'BIDV',
+        'paymentMethod': 'BIDV',
+        'total': '14,107,500 VND',
+        'date': '14:04 24/10/2026',
+        'receiptNumber': '055ZTTi-8D5hFwT7O',
+        'transferContent': '2224802010878 NGUYEN DUONG QUOC THUHOCPHIHK120262027',
+        'transferSummary': 'Thu học phí HK1 2026-2027',
+        'suggestedCategory': 'Giáo dục',
+      });
+
+      expect(bidvReceipt.isBankTransfer, isTrue);
+      expect(bidvReceipt.total, equals(14107500));
+      expect(bidvReceipt.date, equals(DateTime(2026, 10, 24, 14, 4)));
+      expect(bidvReceipt.resolvedLocation, isEmpty);
+      expect(
+        bidvReceipt.buildSummaryTitle(),
+        equals('Thu học phí HK1 2026-2027 — Truong Dai hoc Thu Dau Mot'),
+      );
+      expect(bidvReceipt.buildFormattedNote(), contains('055ZTTi-8D5hFwT7O'));
+      expect(bidvReceipt.buildFormattedNote(), contains('THUHOCPHIHK120262027'));
+
+      final wallets = [
+        Wallet(
+          walletId: 'w_cake',
+          userId: 'user_1',
+          walletName: 'Cake',
+          balance: 1000000,
+          type: 'bank',
+          createdAt: DateTime(2026, 1, 1),
+        ),
+        Wallet(
+          walletId: 'w_tp',
+          userId: 'user_1',
+          walletName: 'TPBank',
+          balance: 1000000,
+          type: 'bank',
+          createdAt: DateTime(2026, 1, 1),
+        ),
+      ];
+
+      // Không nhận nhầm "Cheese Cake" -> Cake hay "Nhà sách Tiền Phong" -> TPBank
+      final bakeryRes = intelligenceService.suggestWallet(
+        ocrRawText: 'Cheese Cake 45,000đ\nTổng cộng 45,000đ',
+        ocrMerchant: 'Bakery House',
+        wallets: wallets,
+      );
+      expect(bakeryRes.hasDetection, isFalse);
+
+      final bookstoreRes = intelligenceService.suggestWallet(
+        ocrRawText: 'Nhà sách Tiền Phong\nVở 200 trang 15,000đ',
+        ocrMerchant: 'Nhà sách Tiền Phong',
+        wallets: wallets,
+      );
+      expect(bookstoreRes.hasDetection, isFalse);
+
+      // Khi có ngữ cảnh ngân hàng rõ ràng -> khớp đúng ví Cake
+      final realCakeRes = intelligenceService.suggestWallet(
+        ocrRawText: 'Thanh toán chuyển khoản ngân hàng số Cake by VPBank',
+        wallets: wallets,
+      );
+      expect(realCakeRes.isMatched, isTrue);
+      expect(realCakeRes.walletId, equals('w_cake'));
     });
   });
 }

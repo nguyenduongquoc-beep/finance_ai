@@ -186,6 +186,14 @@ class TransactionBusinessLogic {
     }
   }
 
+  /// Kiểm tra điều kiện an toàn trước khi xóa mục tiêu tiết kiệm
+  /// (Chặn xóa khi mục tiêu vẫn còn tiền tích lũy để tránh mất tiền hoặc sai lệch nguồn ví)
+  static void validateDeleteSavingGoal(SavingGoal goal) {
+    if (goal.savedAmount > 0) {
+      throw Exception(AppLocalizations.tr('svc_fs_goal_del_has_balance'));
+    }
+  }
+
   /// Kiểm tra và tính toán ảnh hưởng khi xóa giao dịch
   /// (Không chặn nếu ví bị ẩn isActive == false để hỗ trợ đối soát lịch sử)
   static TransactionEffects processDeleteTransaction({
@@ -226,16 +234,22 @@ class TransactionBusinessLogic {
         );
 
       case 'goal_deposit':
+        if (goal == null) {
+          throw Exception(AppLocalizations.tr('svc_tbl_del_goal_missing'));
+        }
         final currentBal = wallet?.balance ?? 0;
-        final currentSaved = goal?.savedAmount ?? 0;
+        final currentSaved = goal.savedAmount;
+        if (tx.amount > currentSaved) {
+          throw Exception(AppLocalizations.tr('svc_tbl_del_goal_dep'));
+        }
 
         Map<String, GoalWalletSource>? updatedSources;
         List<GoalDepositRecord>? updatedDeposits;
 
-        if (goal != null && goal.hasTrackedSources) {
+        if (goal.hasTrackedSources) {
           final source = goal.walletSources[tx.walletId];
           final availableWithdrawable = source?.withdrawableAmount ?? 0.0;
-          if (tx.amount > availableWithdrawable || tx.amount > currentSaved) {
+          if (tx.amount > availableWithdrawable) {
             throw Exception(
               AppLocalizations.tr('svc_tbl_del_goal_dep'),
             );
@@ -288,24 +302,31 @@ class TransactionBusinessLogic {
         return TransactionEffects(
           newSourceBalance: currentBal + tx.amount,
           newGoalSavedAmount:
-              (currentSaved - tx.amount).clamp(0, double.infinity),
+              (currentSaved - tx.amount).clamp(0.0, double.infinity),
           newGoalWalletSources: updatedSources,
           newGoalDeposits: updatedDeposits,
         );
 
       case 'goal_withdraw':
+        if (goal == null) {
+          throw Exception(AppLocalizations.tr('svc_tbl_del_goal_missing'));
+        }
         final currentBal = wallet?.balance ?? 0;
         if (wallet != null && currentBal < tx.amount) {
           throw Exception(
               AppLocalizations.tr('svc_tbl_undo_goal_wdr'));
         }
-        final currentSaved = goal?.savedAmount ?? 0;
-        final targetAmount = goal?.targetAmount ?? double.infinity;
+        final currentSaved = goal.savedAmount;
+        if (goal.targetAmount > 0 && currentSaved + tx.amount > goal.targetAmount) {
+          throw Exception(
+            AppLocalizations.tr('svc_tbl_undo_goal_wdr_over_target'),
+          );
+        }
 
         Map<String, GoalWalletSource>? updatedSources;
         List<GoalDepositRecord>? updatedDeposits;
 
-        if (goal != null && goal.hasTrackedSources) {
+        if (goal.hasTrackedSources) {
           updatedSources =
               Map<String, GoalWalletSource>.from(goal.walletSources);
           final source = updatedSources[tx.walletId];
@@ -336,7 +357,7 @@ class TransactionBusinessLogic {
 
         return TransactionEffects(
           newSourceBalance: currentBal - tx.amount,
-          newGoalSavedAmount: (currentSaved + tx.amount).clamp(0, targetAmount),
+          newGoalSavedAmount: currentSaved + tx.amount,
           newGoalWalletSources: updatedSources,
           newGoalDeposits: updatedDeposits,
         );

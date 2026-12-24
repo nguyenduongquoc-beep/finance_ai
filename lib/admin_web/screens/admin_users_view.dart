@@ -5,7 +5,6 @@ import 'package:intl/intl.dart';
 import '../../models/admin_audit_log_model.dart';
 import '../../models/support_ticket_model.dart';
 import '../../models/user_model.dart';
-import '../../utils/constants.dart';
 import '../../widgets/app_snackbar.dart';
 import '../services/admin_web_service.dart';
 import '../widgets/admin_governance_widgets.dart';
@@ -42,13 +41,20 @@ enum _UserSortOption {
   const _UserSortOption(this.code, this.label);
 }
 
+enum _UserProviderFilter {
+  all('all', 'Mọi nguồn ĐN'),
+  password('password', 'Email/Mật khẩu'),
+  google('google', 'Google');
+
+  final String code;
+  final String label;
+  const _UserProviderFilter(this.code, this.label);
+}
+
 /// Màn hình Quản lý Tài khoản Người dùng trên Admin Web Portal (100% thuần Firebase Spark).
 /// - Đọc/ghi trực tiếp qua Cloud Firestore + `WriteBatch` được bảo vệ bởi `firestore.rules`.
 /// - Zero-Knowledge tuyệt đối: chỉ đọc siêu dữ liệu vận hành phi tài chính trên `users/{uid}`.
-/// - 3 nghiệp vụ cốt lõi:
-///   1. Hồ sơ Vận hành Chi tiết 3 khối phi tài chính (định danh, vé hỗ trợ liên kết, lịch sử quản trị).
-///   2. Khóa / Mở khóa User thường có lý do chuẩn hóa (bảo vệ chính mình & mọi tài khoản Admin khác).
-///   3. Tìm kiếm, lọc trạng thái/thời gian đăng ký, sắp xếp và phân trang theo lô tiết kiệm lượt đọc Spark.
+/// - Thiết kế chuẩn Blue & White mật độ cao, tự co giãn đa kích thước (không tràn layout).
 class AdminUsersManagementView extends StatefulWidget {
   final AdminWebService adminService;
   final String currentAdminUid;
@@ -81,6 +87,7 @@ class _AdminUsersManagementViewState extends State<AdminUsersManagementView> {
   String _statusFilter = 'all'; // 'all' | 'active' | 'locked'
   _UserRegistrationRange _registrationRange = _UserRegistrationRange.all;
   _UserSortOption _sortOption = _UserSortOption.newestRegistered;
+  _UserProviderFilter _providerFilter = _UserProviderFilter.all;
   bool _isSubmitting = false;
 
   @override
@@ -119,6 +126,24 @@ class _AdminUsersManagementViewState extends State<AdminUsersManagementView> {
     setState(() {
       _limit += _pageSize;
       _usersStream = _buildUsersStream();
+    });
+  }
+
+  bool get _hasActiveFilters =>
+      _statusFilter != 'all' ||
+      _registrationRange != _UserRegistrationRange.all ||
+      _sortOption != _UserSortOption.newestRegistered ||
+      _providerFilter != _UserProviderFilter.all ||
+      _searchQuery.isNotEmpty;
+
+  void _resetFilters() {
+    _searchCtrl.clear();
+    setState(() {
+      _searchQuery = '';
+      _statusFilter = 'all';
+      _registrationRange = _UserRegistrationRange.all;
+      _sortOption = _UserSortOption.newestRegistered;
+      _providerFilter = _UserProviderFilter.all;
     });
   }
 
@@ -198,10 +223,20 @@ class _AdminUsersManagementViewState extends State<AdminUsersManagementView> {
         if (now.difference(u.createdAt).inDays > 30) return false;
       }
 
+      if (_providerFilter == _UserProviderFilter.password &&
+          (u.authProvider ?? '').toLowerCase() != 'password') {
+        return false;
+      }
+      if (_providerFilter == _UserProviderFilter.google &&
+          (u.authProvider ?? '').toLowerCase() != 'google') {
+        return false;
+      }
+
       if (q.isNotEmpty) {
         final match = u.name.toLowerCase().contains(q) ||
             u.email.toLowerCase().contains(q) ||
-            u.uid.toLowerCase().contains(q);
+            u.uid.toLowerCase().contains(q) ||
+            (u.occupation ?? '').toLowerCase().contains(q);
         if (!match) return false;
       }
       return true;
@@ -232,10 +267,12 @@ class _AdminUsersManagementViewState extends State<AdminUsersManagementView> {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(
+            child: CircularProgressIndicator(color: AdminColors.blue),
+          );
         }
         if (snapshot.hasError) {
-          return Padding(
+          return SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: AdminErrorStateCard(
               error: snapshot.error!,
@@ -247,234 +284,448 @@ class _AdminUsersManagementViewState extends State<AdminUsersManagementView> {
         final allUsers = snapshot.data ?? const <AppUser>[];
         final activeCount = allUsers.where((u) => !u.isLocked).length;
         final lockedCount = allUsers.where((u) => u.isLocked).length;
+        final adminCount = allUsers.where((u) => u.isAdmin).length;
         final filteredUsers = _applyFiltersAndSort(allUsers);
         final hasMore = allUsers.length >= _limit;
 
-        return Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Khối 1: Bộ lọc trạng thái, thời gian đăng ký, sắp xếp & tìm kiếm
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.slate200),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        _buildSummaryChip(
-                          key: const ValueKey('admin_users_status_all'),
-                          label: 'Tất cả (${allUsers.length})',
-                          color: AppColors.primary,
-                          selected: _statusFilter == 'all',
-                          onTap: () => setState(() => _statusFilter = 'all'),
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  // 1. Dải KPI tổng quan tài khoản
+                  SliverToBoxAdapter(
+                    child: AdminKpiStrip(
+                      items: [
+                        AdminMetricItem(
+                          key: const ValueKey('users_kpi_total'),
+                          title: 'Tổng số tài khoản',
+                          value: '${allUsers.length}',
+                          subtitle: hasMore
+                              ? 'Đang tải theo lô $_limit hồ sơ'
+                              : 'Toàn bộ danh bạ vận hành',
+                          icon: Icons.groups_rounded,
+                          accentColor: AdminColors.blue,
+                          iconBackgroundColor: AdminColors.blueSoftBg,
                         ),
-                        _buildSummaryChip(
-                          key: const ValueKey('admin_users_status_active'),
-                          label: 'Hoạt động ($activeCount)',
-                          color: AppColors.income,
-                          selected: _statusFilter == 'active',
-                          onTap: () => setState(() => _statusFilter = 'active'),
+                        AdminMetricItem(
+                          key: const ValueKey('users_kpi_active'),
+                          title: 'Đang hoạt động',
+                          value: '$activeCount',
+                          subtitle: 'Quyền truy cập bình thường',
+                          icon: Icons.verified_user_rounded,
+                          accentColor: AdminColors.emerald,
+                          iconBackgroundColor: AdminColors.emeraldSoftBg,
                         ),
-                        _buildSummaryChip(
-                          key: const ValueKey('admin_users_status_locked'),
-                          label: 'Đã khóa ($lockedCount)',
-                          color: AppColors.expense,
-                          selected: _statusFilter == 'locked',
-                          onTap: () => setState(() => _statusFilter = 'locked'),
+                        AdminMetricItem(
+                          key: const ValueKey('users_kpi_locked'),
+                          title: 'Tài khoản bị khóa',
+                          value: '$lockedCount',
+                          subtitle: 'Đã vô hiệu hóa phiên đăng nhập',
+                          icon: Icons.lock_rounded,
+                          accentColor: AdminColors.crimson,
+                          iconBackgroundColor: AdminColors.crimsonSoftBg,
                         ),
-                        OutlinedButton.icon(
-                          key: const ValueKey('admin_users_refresh_btn'),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 34),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                          ),
-                          onPressed: _refreshUsers,
-                          icon: const Icon(Icons.refresh_rounded, size: 16),
-                          label: const Text('Làm mới'),
+                        AdminMetricItem(
+                          key: const ValueKey('users_kpi_admins'),
+                          title: 'Quản trị viên (Admin)',
+                          value: '$adminCount',
+                          subtitle: 'Bảo vệ chỉ đọc tại Console',
+                          icon: Icons.admin_panel_settings_rounded,
+                          accentColor: AdminColors.indigo,
+                          iconBackgroundColor: AdminColors.indigoSoftBg,
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          'Đăng ký:',
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.slate500,
-                          ),
-                        ),
-                        for (final range in _UserRegistrationRange.values)
-                          ChoiceChip(
-                            key: ValueKey('admin_users_reg_${range.code}'),
-                            label: Text(
-                              range.label,
-                              style: GoogleFonts.inter(
-                                fontSize: 11.5,
-                                fontWeight: _registrationRange == range
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: _registrationRange == range
-                                    ? AppColors.primary
-                                    : AppColors.slate700,
-                              ),
-                            ),
-                            selected: _registrationRange == range,
-                            onSelected: (_) =>
-                                setState(() => _registrationRange = range),
-                            visualDensity: VisualDensity.compact,
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            selectedColor: AppColors.infoBackground,
-                            backgroundColor: AppColors.slate50,
-                            side: BorderSide(
-                              color: _registrationRange == range
-                                  ? AppColors.primary
-                                  : AppColors.slate200,
-                            ),
-                          ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Sắp xếp:',
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.slate500,
-                          ),
-                        ),
-                        for (final sortOpt in _UserSortOption.values)
-                          ChoiceChip(
-                            key: ValueKey('admin_users_sort_${sortOpt.code}'),
-                            label: Text(
-                              sortOpt.label,
-                              style: GoogleFonts.inter(
-                                fontSize: 11.5,
-                                fontWeight: _sortOption == sortOpt
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: _sortOption == sortOpt
-                                    ? AppColors.primary
-                                    : AppColors.slate700,
-                              ),
-                            ),
-                            selected: _sortOption == sortOpt,
-                            onSelected: (_) =>
-                                setState(() => _sortOption = sortOpt),
-                            visualDensity: VisualDensity.compact,
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            selectedColor: AppColors.infoBackground,
-                            backgroundColor: AppColors.slate50,
-                            side: BorderSide(
-                              color: _sortOption == sortOpt
-                                  ? AppColors.primary
-                                  : AppColors.slate200,
-                            ),
-                          ),
-                      ],
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 16)),
+
+                  // 2. Thanh công cụ lọc đa tầng & tìm kiếm
+                  SliverToBoxAdapter(
+                    child: _buildToolbarCard(
+                      totalCount: allUsers.length,
+                      activeCount: activeCount,
+                      lockedCount: lockedCount,
                     ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      key: const ValueKey('admin_user_search_input'),
-                      controller: _searchCtrl,
-                      onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                      decoration: InputDecoration(
-                        hintText:
-                            'Tìm kiếm người dùng theo tên, địa chỉ email hoặc UID...',
-                        prefixIcon: const Icon(Icons.search_rounded),
-                        isDense: true,
-                        suffixIcon: _searchQuery.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear_rounded, size: 18),
-                                onPressed: () {
-                                  _searchCtrl.clear();
-                                  setState(() => _searchQuery = '');
-                                },
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 16)),
+
+                  // 3. Phần đầu danh sách + chỉ dẫn Zero-Knowledge
+                  SliverToBoxAdapter(
+                    child: _buildListHeaderBar(
+                      filteredCount: filteredUsers.length,
+                      totalCount: allUsers.length,
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 10)),
+
+                  // 4. Danh sách người dùng (ảo hóa với SliverList.separated)
+                  if (filteredUsers.isEmpty)
+                    SliverToBoxAdapter(
+                      child: AdminEmptyStateCard(
+                        icon: Icons.person_search_rounded,
+                        title: 'Không tìm thấy tài khoản người dùng phù hợp',
+                        subtitle: _hasActiveFilters
+                            ? 'Thử xóa bớt bộ lọc hoặc thay đổi từ khóa tìm kiếm theo tên, email hoặc UID.'
+                            : 'Hệ thống hiện chưa ghi nhận tài khoản nào.',
+                        action: _hasActiveFilters
+                            ? OutlinedButton.icon(
+                                onPressed: _resetFilters,
+                                icon: const Icon(Icons.filter_alt_off_rounded,
+                                    size: 16),
+                                label: const Text('Đặt lại bộ lọc'),
                               )
                             : null,
                       ),
+                    )
+                  else
+                    SliverList.separated(
+                      itemCount: filteredUsers.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) =>
+                          _buildUserCard(filteredUsers[index]),
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
 
-              // Khối 2: Danh sách tài khoản
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.slate200),
-                  ),
-                  child: filteredUsers.isEmpty
-                      ? Center(
-                          child: Text(
-                            'Không tìm thấy tài khoản người dùng phù hợp.',
-                            style: GoogleFonts.inter(
-                              fontSize: 14,
-                              color: AppColors.slate500,
+                  if (hasMore)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: Center(
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('admin_users_load_more_btn'),
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: AdminColors.blue,
+                              side: const BorderSide(
+                                color: AdminColors.cardBorder,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 11,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                            ),
+                            onPressed: _loadMoreUsers,
+                            icon: const Icon(
+                              Icons.expand_more_rounded,
+                              size: 18,
+                            ),
+                            label: Text(
+                              'Tải thêm người dùng',
+                              style: GoogleFonts.inter(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: filteredUsers.length + (hasMore ? 1 : 0),
-                          separatorBuilder: (_, __) => const Divider(
-                            height: 16,
-                            color: AppColors.slate200,
-                          ),
-                          itemBuilder: (context, index) {
-                            if (index == filteredUsers.length) {
-                              return Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: OutlinedButton.icon(
-                                    key: const ValueKey(
-                                      'admin_users_load_more_btn',
-                                    ),
-                                    onPressed: _loadMoreUsers,
-                                    icon: const Icon(
-                                      Icons.expand_more_rounded,
-                                      size: 18,
-                                    ),
-                                    label: const Text('Tải thêm người dùng'),
-                                  ),
-                                ),
-                              );
-                            }
-
-                            final u = filteredUsers[index];
-                            return _buildUserRow(u);
-                          },
                         ),
-                ),
+                      ),
+                    ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         );
       },
     );
   }
 
-  Widget _buildUserRow(AppUser u) {
+  Widget _buildToolbarCard({
+    required int totalCount,
+    required int activeCount,
+    required int lockedCount,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: AdminColors.elevatedCard(radius: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  AdminFilterPill(
+                    key: const ValueKey('admin_users_status_all'),
+                    label: 'Tất cả ($totalCount)',
+                    accentColor: AdminColors.blue,
+                    selectedBackground: AdminColors.blueSoftBg,
+                    selected: _statusFilter == 'all',
+                    onTap: () => setState(() => _statusFilter = 'all'),
+                  ),
+                  AdminFilterPill(
+                    key: const ValueKey('admin_users_status_active'),
+                    label: 'Hoạt động ($activeCount)',
+                    accentColor: AdminColors.emerald,
+                    selectedBackground: AdminColors.emeraldSoftBg,
+                    selected: _statusFilter == 'active',
+                    onTap: () => setState(() => _statusFilter = 'active'),
+                  ),
+                  AdminFilterPill(
+                    key: const ValueKey('admin_users_status_locked'),
+                    label: 'Đã khóa ($lockedCount)',
+                    accentColor: AdminColors.crimson,
+                    selectedBackground: AdminColors.crimsonSoftBg,
+                    selected: _statusFilter == 'locked',
+                    onTap: () => setState(() => _statusFilter = 'locked'),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (_hasActiveFilters)
+                    TextButton.icon(
+                      key: const ValueKey('admin_users_reset_filters_btn'),
+                      onPressed: _resetFilters,
+                      icon: const Icon(
+                        Icons.filter_alt_off_outlined,
+                        size: 16,
+                        color: AdminColors.inkSecondary,
+                      ),
+                      label: Text(
+                        'Đặt lại',
+                        style: GoogleFonts.inter(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AdminColors.inkSecondary,
+                        ),
+                      ),
+                    ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('admin_users_refresh_btn'),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: AdminColors.inkPrimary,
+                      side: const BorderSide(color: AdminColors.cardBorder),
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: _refreshUsers,
+                    icon: const Icon(
+                      Icons.refresh_rounded,
+                      size: 16,
+                      color: AdminColors.blue,
+                    ),
+                    label: Text(
+                      'Làm mới',
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AdminColors.subtleSurface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AdminColors.cardBorder),
+            ),
+            child: Wrap(
+              spacing: 14,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Đăng ký:',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AdminColors.inkSecondary,
+                      ),
+                    ),
+                    for (final range in _UserRegistrationRange.values)
+                      _buildSubFilterChip(
+                        key: ValueKey('admin_users_reg_${range.code}'),
+                        label: range.label,
+                        selected: _registrationRange == range,
+                        onTap: () => setState(() => _registrationRange = range),
+                      ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Sắp xếp:',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AdminColors.inkSecondary,
+                      ),
+                    ),
+                    for (final sortOpt in _UserSortOption.values)
+                      _buildSubFilterChip(
+                        key: ValueKey('admin_users_sort_${sortOpt.code}'),
+                        label: sortOpt.label,
+                        selected: _sortOption == sortOpt,
+                        onTap: () => setState(() => _sortOption = sortOpt),
+                      ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Đăng nhập:',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AdminColors.inkSecondary,
+                      ),
+                    ),
+                    for (final prov in _UserProviderFilter.values)
+                      _buildSubFilterChip(
+                        key: ValueKey('admin_users_provider_${prov.code}'),
+                        label: prov.label,
+                        selected: _providerFilter == prov,
+                        onTap: () => setState(() => _providerFilter = prov),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          AdminSearchField(
+            fieldKey: const ValueKey('admin_user_search_input'),
+            controller: _searchCtrl,
+            hintText:
+                'Tìm kiếm người dùng theo tên, địa chỉ email, UID hoặc nghề nghiệp...',
+            query: _searchQuery,
+            onChanged: (v) => setState(() => _searchQuery = v.trim()),
+            onClear: () {
+              _searchCtrl.clear();
+              setState(() => _searchQuery = '');
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSubFilterChip({
+    required Key key,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return ChoiceChip(
+      key: key,
+      label: Text(
+        label,
+        style: GoogleFonts.inter(
+          fontSize: 11.5,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          color: selected ? AdminColors.blue : AdminColors.inkSecondary,
+        ),
+      ),
+      selected: selected,
+      onSelected: (_) => onTap(),
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      selectedColor: AdminColors.blueSoftBg,
+      backgroundColor: Colors.white,
+      side: BorderSide(
+        color: selected ? AdminColors.blue : AdminColors.cardBorder,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    );
+  }
+
+  Widget _buildListHeaderBar({
+    required int filteredCount,
+    required int totalCount,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: AdminColors.elevatedCard(radius: 14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 720;
+          return Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: AdminColors.blueSoftBg,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.people_alt_rounded,
+                      size: 16,
+                      color: AdminColors.blue,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Danh bạ Tài khoản ($filteredCount / $totalCount)',
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AdminColors.inkPrimary,
+                    ),
+                  ),
+                ],
+              ),
+              if (isWide)
+                const AdminDotPill(
+                  label: 'Zero-Knowledge · Chỉ siêu dữ liệu phi tài chính',
+                  color: AdminColors.blue,
+                  backgroundColor: AdminColors.blueSoftBg,
+                  icon: Icons.shield_outlined,
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildUserCard(AppUser u) {
     final isSelf = u.uid == widget.currentAdminUid;
     final isProtectedAdmin = isSelf || u.isAdmin;
 
@@ -483,20 +734,31 @@ class _AdminUsersManagementViewState extends State<AdminUsersManagementView> {
         ? DateFormat('dd/MM/yyyy HH:mm').format(u.lastActiveAt!.toLocal())
         : 'Chưa ghi nhận';
 
+    final avatarColor = u.isLocked
+        ? AdminColors.crimson
+        : (u.isAdmin ? AdminColors.indigo : AdminColors.blue);
+    final avatarBg = u.isLocked
+        ? AdminColors.crimsonSoftBg
+        : (u.isAdmin ? AdminColors.indigoSoftBg : AdminColors.blueSoftBg);
+
     final infoBlock = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        CircleAvatar(
-          radius: 21,
-          backgroundColor:
-              u.isLocked ? AppColors.expenseBackground : AppColors.infoBackground,
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: avatarBg,
+            borderRadius: BorderRadius.circular(12),
+          ),
           child: Icon(
             u.isLocked
                 ? Icons.lock_outline_rounded
                 : (u.isAdmin
                     ? Icons.admin_panel_settings_rounded
                     : Icons.person_outline_rounded),
-            color: u.isLocked ? AppColors.expense : AppColors.primary,
+            color: avatarColor,
+            size: 22,
           ),
         ),
         const SizedBox(width: 14),
@@ -506,57 +768,114 @@ class _AdminUsersManagementViewState extends State<AdminUsersManagementView> {
             children: [
               Wrap(
                 spacing: 6,
-                runSpacing: 4,
+                runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
                     u.name.isNotEmpty ? u.name : 'Người dùng',
                     style: GoogleFonts.inter(
-                      fontSize: 14,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.slate900,
+                      color: AdminColors.inkPrimary,
                     ),
                   ),
-                  _buildBadge(
-                    u.isAdmin ? 'ADMIN' : 'USER',
-                    u.isAdmin ? AppColors.primary : AppColors.slate600,
+                  AdminDotPill(
+                    label: u.isAdmin ? 'ADMIN' : 'USER',
+                    color: u.isAdmin ? AdminColors.indigo : AdminColors.inkSecondary,
+                    backgroundColor: u.isAdmin
+                        ? AdminColors.indigoSoftBg
+                        : AdminColors.controlFill,
+                    showDot: false,
                   ),
-                  _buildBadge(
-                    u.isLocked ? 'ĐÃ KHÓA' : 'HOẠT ĐỘNG',
-                    u.isLocked ? AppColors.expense : AppColors.income,
+                  AdminDotPill(
+                    label: u.isLocked ? 'ĐÃ KHÓA' : 'HOẠT ĐỘNG',
+                    color:
+                        u.isLocked ? AdminColors.crimson : AdminColors.emerald,
+                    backgroundColor: u.isLocked
+                        ? AdminColors.crimsonSoftBg
+                        : AdminColors.emeraldSoftBg,
                   ),
                   if (u.authProvider != null && u.authProvider!.isNotEmpty)
-                    _buildBadge(u.authProviderLabelVi, AppColors.slate600),
+                    AdminDotPill(
+                      label: u.authProviderLabelVi,
+                      color: AdminColors.sky,
+                      backgroundColor: AdminColors.skySoftBg,
+                      showDot: false,
+                      icon: u.authProvider == 'google'
+                          ? Icons.g_mobiledata_rounded
+                          : Icons.email_outlined,
+                    ),
                 ],
               ),
-              const SizedBox(height: 3),
-              Text(
-                '${u.email} · UID: ${u.uid}',
-                style: GoogleFonts.inter(
-                  fontSize: 12.5,
-                  color: AppColors.slate600,
-                ),
+              const SizedBox(height: 5),
+              Wrap(
+                spacing: 10,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    u.email,
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: AdminColors.inkPrimary,
+                    ),
+                  ),
+                  Text(
+                    'UID: ${u.uid}',
+                    style: GoogleFonts.robotoMono(
+                      fontSize: 11.5,
+                      color: AdminColors.inkMuted,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                'Đăng ký: $createdStr · Hoạt động gần nhất: $lastActiveStr',
-                style: GoogleFonts.inter(
-                  fontSize: 11.5,
-                  color: AppColors.slate500,
-                ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    'Đăng ký: $createdStr',
+                    style: GoogleFonts.inter(
+                      fontSize: 11.5,
+                      color: AdminColors.inkSecondary,
+                    ),
+                  ),
+                  Text(
+                    'Hoạt động gần nhất: $lastActiveStr',
+                    style: GoogleFonts.inter(
+                      fontSize: 11.5,
+                      color: AdminColors.inkMuted,
+                    ),
+                  ),
+                ],
               ),
               if (u.isLocked &&
                   u.lockReason != null &&
                   u.lockReason!.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Lý do khóa: ${u.lockReason!}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.expense,
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AdminColors.crimsonSoftBg,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: AdminColors.crimson.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Text(
+                    'Lý do khóa: ${u.lockReason!}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AdminColors.crimson,
+                    ),
                   ),
                 ),
               ],
@@ -570,12 +889,21 @@ class _AdminUsersManagementViewState extends State<AdminUsersManagementView> {
       OutlinedButton.icon(
         key: ValueKey('view_user_${u.uid}'),
         style: OutlinedButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: AdminColors.blue,
+          side: const BorderSide(color: AdminColors.cardBorder),
           minimumSize: const Size(0, 38),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
         onPressed: () => _showUserDetailsDialog(u),
-        icon: const Icon(Icons.info_outline_rounded, size: 16),
-        label: const Text('Chi tiết'),
+        icon: const Icon(Icons.visibility_outlined, size: 16),
+        label: Text(
+          'Chi tiết',
+          style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600),
+        ),
       ),
       if (!isProtectedAdmin)
         FilledButton.icon(
@@ -583,43 +911,86 @@ class _AdminUsersManagementViewState extends State<AdminUsersManagementView> {
           style: FilledButton.styleFrom(
             minimumSize: const Size(0, 38),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            backgroundColor: u.isLocked ? AppColors.income : AppColors.expense,
+            backgroundColor:
+                u.isLocked ? AdminColors.emerald : AdminColors.crimson,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
           ),
           onPressed: _isSubmitting ? null : () => _confirmAndToggleLock(u),
           icon: Icon(
             u.isLocked ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
             size: 16,
           ),
-          label: Text(u.isLocked ? 'Mở khóa' : 'Khóa'),
+          label: Text(
+            u.isLocked ? 'Mở khóa' : 'Khóa',
+            style: GoogleFonts.inter(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ),
       if (isProtectedAdmin)
         Container(
           key: ValueKey('admin_readonly_badge_${u.uid}'),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          constraints: const BoxConstraints(minHeight: 38),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
           decoration: BoxDecoration(
-            color: AppColors.slate100,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.slate200),
-          ),
-          child: Text(
-            isSelf ? 'Tài khoản của bạn (Admin)' : 'Admin (Chỉ đọc)',
-            style: GoogleFonts.inter(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: AppColors.slate600,
+            color: AdminColors.indigoSoftBg,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: AdminColors.indigo.withValues(alpha: 0.25),
             ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.verified_user_outlined,
+                size: 14,
+                color: AdminColors.indigo,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                isSelf ? 'Tài khoản của bạn (Admin)' : 'Admin (Chỉ đọc)',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AdminColors.indigo,
+                ),
+              ),
+            ],
           ),
         ),
     ];
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isWideRow = constraints.maxWidth >= 780;
-        if (isWideRow) {
-          return Row(
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: AdminColors.elevatedCard(radius: 14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWideRow = constraints.maxWidth >= 780;
+          if (isWideRow) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(child: infoBlock),
+                const SizedBox(width: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.end,
+                  children: actionsWidgets,
+                ),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: infoBlock),
-              const SizedBox(width: 12),
+              infoBlock,
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -627,70 +998,7 @@ class _AdminUsersManagementViewState extends State<AdminUsersManagementView> {
               ),
             ],
           );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            infoBlock,
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: actionsWidgets,
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildSummaryChip({
-    required Key key,
-    required String label,
-    required Color color,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      key: key,
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? color.withValues(alpha: 0.14) : AppColors.slate100,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: selected ? color : AppColors.slate200,
-            width: selected ? 1.4 : 1,
-          ),
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w700,
-            color: selected ? color : AppColors.slate700,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBadge(String text, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        text,
-        style: GoogleFonts.inter(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w700,
-          color: color,
-        ),
+        },
       ),
     );
   }
@@ -748,17 +1056,17 @@ class _UserOperationalDetailDialogState
     }
   }
 
-  Color _stageColor(SupportTicketStatus status) {
+  ({Color color, Color bg}) _stageColors(SupportTicketStatus status) {
     switch (status) {
       case SupportTicketStatus.newTicket:
-        return const Color(0xFF0284C7);
+        return (color: AdminColors.sky, bg: AdminColors.skySoftBg);
       case SupportTicketStatus.inProgress:
       case SupportTicketStatus.replied:
       case SupportTicketStatus.waitingForUser:
-        return AppColors.primary;
+        return (color: AdminColors.blue, bg: AdminColors.blueSoftBg);
       case SupportTicketStatus.resolved:
       case SupportTicketStatus.closed:
-        return AppColors.income;
+        return (color: AdminColors.emerald, bg: AdminColors.emeraldSoftBg);
     }
   }
 
@@ -768,28 +1076,35 @@ class _UserOperationalDetailDialogState
     final fmt = DateFormat('dd/MM/yyyy HH:mm');
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 740),
+        constraints: const BoxConstraints(maxWidth: 660, maxHeight: 760),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             // Header
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
               child: Row(
                 children: [
-                  CircleAvatar(
-                    radius: 20,
-                    backgroundColor: user.isLocked
-                        ? AppColors.expenseBackground
-                        : AppColors.infoBackground,
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: user.isLocked
+                          ? AdminColors.crimsonSoftBg
+                          : AdminColors.blueSoftBg,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                     child: Icon(
                       user.isLocked
                           ? Icons.lock_outline_rounded
                           : Icons.account_circle_outlined,
                       color:
-                          user.isLocked ? AppColors.expense : AppColors.primary,
+                          user.isLocked ? AdminColors.crimson : AdminColors.blue,
+                      size: 23,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -800,30 +1115,44 @@ class _UserOperationalDetailDialogState
                         Text(
                           'Hồ sơ Vận hành Tài khoản',
                           style: GoogleFonts.inter(
-                            fontSize: 16,
+                            fontSize: 16.5,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.slate900,
+                            color: AdminColors.inkPrimary,
                           ),
                         ),
+                        const SizedBox(height: 2),
                         Text(
                           user.email,
                           style: GoogleFonts.inter(
                             fontSize: 12.5,
-                            color: AppColors.slate500,
+                            color: AdminColors.inkSecondary,
                           ),
                         ),
                       ],
                     ),
                   ),
+                  AdminDotPill(
+                    label: user.isLocked ? 'ĐÃ KHÓA' : 'HOẠT ĐỘNG',
+                    color: user.isLocked
+                        ? AdminColors.crimson
+                        : AdminColors.emerald,
+                    backgroundColor: user.isLocked
+                        ? AdminColors.crimsonSoftBg
+                        : AdminColors.emeraldSoftBg,
+                  ),
+                  const SizedBox(width: 6),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: AdminColors.inkSecondary,
+                    ),
                     tooltip: 'Đóng',
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
             ),
-            const Divider(height: 1, color: AppColors.slate200),
+            const Divider(height: 1, color: AdminColors.cardBorder),
 
             // Body cuộn mượt 3 khối
             Flexible(
@@ -842,9 +1171,9 @@ class _UserOperationalDetailDialogState
                       key: const ValueKey('user_detail_identity_block'),
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: AppColors.slate50,
+                        color: AdminColors.subtleSurface,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.slate200),
+                        border: Border.all(color: AdminColors.cardBorder),
                       ),
                       child: Column(
                         children: [
@@ -901,30 +1230,40 @@ class _UserOperationalDetailDialogState
                       ),
                     ),
                     if (user.isLocked) ...[
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       Container(
                         key: const ValueKey('user_detail_lock_block'),
                         width: double.infinity,
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: AppColors.expenseBackground,
-                          borderRadius: BorderRadius.circular(10),
+                          color: AdminColors.crimsonSoftBg,
+                          borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: AppColors.expense.withValues(alpha: 0.35),
+                            color: AdminColors.crimson.withValues(alpha: 0.35),
                           ),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Thông tin khóa tài khoản hiện tại',
-                              style: GoogleFonts.inter(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.expense,
-                              ),
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.gpp_maybe_outlined,
+                                  size: 16,
+                                  color: AdminColors.crimson,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Thông tin khóa tài khoản hiện tại',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AdminColors.crimson,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 8),
                             _buildInfoRow(
                               'Lý do khóa',
                               (user.lockReason != null &&
@@ -949,36 +1288,12 @@ class _UserOperationalDetailDialogState
                         ),
                       ),
                     ],
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.infoBackground,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(
-                            Icons.privacy_tip_outlined,
-                            size: 16,
-                            color: AppColors.primary,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Nguyên tắc Zero-Knowledge: Ví tiền, giao dịch, thu nhập dự kiến, ngân sách, mục tiêu tiết kiệm và lịch sử AI Chat của người dùng được tách biệt hoàn toàn khỏi cổng Quản trị.',
-                              style: GoogleFonts.inter(
-                                fontSize: 11.5,
-                                color: AppColors.slate700,
-                                height: 1.35,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                    const SizedBox(height: 12),
+                    const AdminBannerStrip(
+                      icon: Icons.privacy_tip_outlined,
+                      text:
+                          'Nguyên tắc Zero-Knowledge: Ví tiền, giao dịch, thu nhập dự kiến, ngân sách, mục tiêu tiết kiệm và lịch sử AI Chat của người dùng được tách biệt hoàn toàn khỏi cổng Quản trị.',
                     ),
-
                     const SizedBox(height: 20),
 
                     // KHỐI 2: Yêu cầu Hỗ trợ của người dùng
@@ -991,16 +1306,7 @@ class _UserOperationalDetailDialogState
                       future: _ticketsFuture,
                       builder: (context, snap) {
                         if (snap.connectionState == ConnectionState.waiting) {
-                          return const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: Center(
-                              child: SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              ),
-                            ),
-                          );
+                          return _buildInlineLoading();
                         }
                         if (snap.hasError) {
                           return _buildEmptyBox(
@@ -1016,8 +1322,9 @@ class _UserOperationalDetailDialogState
                         return Container(
                           key: const ValueKey('user_detail_tickets_block'),
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.slate200),
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AdminColors.cardBorder),
                           ),
                           child: Column(
                             children: [
@@ -1025,7 +1332,7 @@ class _UserOperationalDetailDialogState
                                 if (i > 0)
                                   const Divider(
                                     height: 1,
-                                    color: AppColors.slate100,
+                                    color: AdminColors.cardBorder,
                                   ),
                                 InkWell(
                                   key: ValueKey(
@@ -1033,10 +1340,18 @@ class _UserOperationalDetailDialogState
                                   ),
                                   onTap: () => Navigator.of(context)
                                       .pop(tickets[i].ticketId),
+                                  borderRadius: BorderRadius.vertical(
+                                    top: i == 0
+                                        ? const Radius.circular(12)
+                                        : Radius.zero,
+                                    bottom: i == tickets.length - 1
+                                        ? const Radius.circular(12)
+                                        : Radius.zero,
+                                  ),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 10,
+                                      horizontal: 14,
+                                      vertical: 11,
                                     ),
                                     child: Row(
                                       children: [
@@ -1052,7 +1367,7 @@ class _UserOperationalDetailDialogState
                                                 style: GoogleFonts.inter(
                                                   fontSize: 13,
                                                   fontWeight: FontWeight.w600,
-                                                  color: AppColors.slate900,
+                                                  color: AdminColors.inkPrimary,
                                                 ),
                                               ),
                                               const SizedBox(height: 2),
@@ -1060,41 +1375,26 @@ class _UserOperationalDetailDialogState
                                                 'Cập nhật: ${fmt.format(tickets[i].updatedAt.toLocal())}',
                                                 style: GoogleFonts.inter(
                                                   fontSize: 11,
-                                                  color: AppColors.slate500,
+                                                  color: AdminColors.inkMuted,
                                                 ),
                                               ),
                                             ],
                                           ),
                                         ),
                                         const SizedBox(width: 8),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: _stageColor(
-                                              tickets[i].status,
-                                            ).withValues(alpha: 0.12),
-                                            borderRadius:
-                                                BorderRadius.circular(999),
-                                          ),
-                                          child: Text(
-                                            _stageLabel(tickets[i].status),
-                                            style: GoogleFonts.inter(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700,
-                                              color: _stageColor(
-                                                tickets[i].status,
-                                              ),
-                                            ),
-                                          ),
+                                        AdminDotPill(
+                                          label: _stageLabel(tickets[i].status),
+                                          color: _stageColors(tickets[i].status)
+                                              .color,
+                                          backgroundColor:
+                                              _stageColors(tickets[i].status)
+                                                  .bg,
                                         ),
-                                        const SizedBox(width: 4),
+                                        const SizedBox(width: 6),
                                         const Icon(
                                           Icons.open_in_new_rounded,
-                                          size: 15,
-                                          color: AppColors.primary,
+                                          size: 16,
+                                          color: AdminColors.blue,
                                         ),
                                       ],
                                     ),
@@ -1119,16 +1419,7 @@ class _UserOperationalDetailDialogState
                       future: _logsFuture,
                       builder: (context, snap) {
                         if (snap.connectionState == ConnectionState.waiting) {
-                          return const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: Center(
-                              child: SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              ),
-                            ),
-                          );
+                          return _buildInlineLoading();
                         }
                         if (snap.hasError) {
                           return _buildEmptyBox(
@@ -1144,8 +1435,9 @@ class _UserOperationalDetailDialogState
                         return Container(
                           key: const ValueKey('user_detail_logs_block'),
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.slate200),
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AdminColors.cardBorder),
                           ),
                           child: Column(
                             children: [
@@ -1153,12 +1445,12 @@ class _UserOperationalDetailDialogState
                                 if (i > 0)
                                   const Divider(
                                     height: 1,
-                                    color: AppColors.slate100,
+                                    color: AdminColors.cardBorder,
                                   ),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 10,
+                                    horizontal: 14,
+                                    vertical: 11,
                                   ),
                                   child: Column(
                                     crossAxisAlignment:
@@ -1174,8 +1466,8 @@ class _UserOperationalDetailDialogState
                                                 fontWeight: FontWeight.w700,
                                                 color: logs[i].action ==
                                                         'LOCK_USER'
-                                                    ? AppColors.expense
-                                                    : AppColors.primary,
+                                                    ? AdminColors.crimson
+                                                    : AdminColors.blue,
                                               ),
                                             ),
                                           ),
@@ -1185,7 +1477,7 @@ class _UserOperationalDetailDialogState
                                             ),
                                             style: GoogleFonts.inter(
                                               fontSize: 11,
-                                              color: AppColors.slate500,
+                                              color: AdminColors.inkMuted,
                                             ),
                                           ),
                                         ],
@@ -1196,17 +1488,17 @@ class _UserOperationalDetailDialogState
                                           logs[i].details,
                                           style: GoogleFonts.inter(
                                             fontSize: 12,
-                                            color: AppColors.slate700,
+                                            color: AdminColors.inkSecondary,
                                             height: 1.35,
                                           ),
                                         ),
                                       ],
-                                      const SizedBox(height: 2),
+                                      const SizedBox(height: 3),
                                       Text(
                                         'Thực hiện bởi: ${logs[i].adminEmail.isNotEmpty ? logs[i].adminEmail : logs[i].adminId}',
                                         style: GoogleFonts.inter(
                                           fontSize: 11,
-                                          color: AppColors.slate500,
+                                          color: AdminColors.inkMuted,
                                         ),
                                       ),
                                     ],
@@ -1223,14 +1515,28 @@ class _UserOperationalDetailDialogState
               ),
             ),
 
-            const Divider(height: 1, color: AppColors.slate200),
+            const Divider(height: 1, color: AdminColors.cardBorder),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               child: Align(
                 alignment: Alignment.centerRight,
                 child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AdminColors.blue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
                   onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Đóng'),
+                  child: Text(
+                    'Đóng',
+                    style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
             ),
@@ -1240,18 +1546,42 @@ class _UserOperationalDetailDialogState
     );
   }
 
+  Widget _buildInlineLoading() {
+    return const Padding(
+      padding: EdgeInsets.all(14),
+      child: Center(
+        child: SizedBox(
+          width: 22,
+          height: 22,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: AdminColors.blue,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildSectionTitle(String title, IconData icon) {
     return Row(
       children: [
-        Icon(icon, size: 17, color: AppColors.primary),
-        const SizedBox(width: 6),
+        Container(
+          width: 26,
+          height: 26,
+          decoration: BoxDecoration(
+            color: AdminColors.blueSoftBg,
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Icon(icon, size: 15, color: AdminColors.blue),
+        ),
+        const SizedBox(width: 8),
         Expanded(
           child: Text(
             title,
             style: GoogleFonts.inter(
               fontSize: 13.5,
               fontWeight: FontWeight.w700,
-              color: AppColors.slate900,
+              color: AdminColors.inkPrimary,
             ),
           ),
         ),
@@ -1262,15 +1592,18 @@ class _UserOperationalDetailDialogState
   Widget _buildEmptyBox(String text) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.slate50,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.slate200),
+        color: AdminColors.subtleSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AdminColors.cardBorder),
       ),
       child: Text(
         text,
-        style: GoogleFonts.inter(fontSize: 12.5, color: AppColors.slate500),
+        style: GoogleFonts.inter(
+          fontSize: 12.5,
+          color: AdminColors.inkSecondary,
+        ),
       ),
     );
   }
@@ -1282,13 +1615,13 @@ class _UserOperationalDetailDialogState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 150,
+            width: 155,
             child: Text(
               '$label:',
               style: GoogleFonts.inter(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: AppColors.slate500,
+                color: AdminColors.inkSecondary,
               ),
             ),
           ),
@@ -1298,7 +1631,7 @@ class _UserOperationalDetailDialogState
               style: GoogleFonts.inter(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: AppColors.slate900,
+                color: AdminColors.inkPrimary,
               ),
             ),
           ),
@@ -1319,13 +1652,13 @@ class _UserOperationalDetailDialogState
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           SizedBox(
-            width: 150,
+            width: 155,
             child: Text(
               '$label:',
               style: GoogleFonts.inter(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: AppColors.slate500,
+                color: AdminColors.inkSecondary,
               ),
             ),
           ),
@@ -1335,7 +1668,7 @@ class _UserOperationalDetailDialogState
               style: GoogleFonts.inter(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: AppColors.slate900,
+                color: AdminColors.inkPrimary,
               ),
             ),
           ),
@@ -1345,7 +1678,7 @@ class _UserOperationalDetailDialogState
             iconSize: 16,
             tooltip: 'Sao chép $label',
             onPressed: onCopy,
-            icon: const Icon(Icons.copy_rounded, color: AppColors.primary),
+            icon: const Icon(Icons.copy_rounded, color: AdminColors.blue),
           ),
         ],
       ),
@@ -1397,80 +1730,128 @@ class _LockAccountDialogState extends State<_LockAccountDialog> {
   Widget build(BuildContext context) {
     final user = widget.targetUser;
     return AlertDialog(
-      title: const Row(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: Row(
         children: [
-          Icon(Icons.lock_outline_rounded, color: AppColors.expense, size: 22),
-          SizedBox(width: 8),
-          Expanded(child: Text('Xác nhận Khóa tài khoản')),
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AdminColors.crimsonSoftBg,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.lock_outline_rounded,
+              color: AdminColors.crimson,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Xác nhận Khóa tài khoản',
+              style: GoogleFonts.inter(
+                fontSize: 16.5,
+                fontWeight: FontWeight.w700,
+                color: AdminColors.inkPrimary,
+              ),
+            ),
+          ),
         ],
       ),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
+        constraints: const BoxConstraints(maxWidth: 490),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Tài khoản "${user.email}" (UID: ${user.uid}) sẽ bị chặn truy cập realtime trên Mobile ngay sau khi xác nhận.',
-                style: GoogleFonts.inter(
-                  fontSize: 12.5,
-                  color: AppColors.slate600,
-                  height: 1.4,
+              Container(
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: AdminColors.subtleSurface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AdminColors.cardBorder),
+                ),
+                child: Text(
+                  'Tài khoản "${user.email}" (UID: ${user.uid}) sẽ bị chặn truy cập realtime trên Mobile ngay sau khi xác nhận.',
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    color: AdminColors.inkSecondary,
+                    height: 1.4,
+                  ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               Text(
                 'Chọn nhóm lý do khóa:',
                 style: GoogleFonts.inter(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.slate800,
+                  color: AdminColors.inkPrimary,
                 ),
               ),
-              const SizedBox(height: 6),
-              for (final preset in AdminLockReasonPreset.values)
-                InkWell(
-                  key: ValueKey('lock_reason_preset_${preset.code}'),
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => setState(() {
-                    _selectedPreset = preset;
-                    _validationError = null;
-                  }),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 6,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          _selectedPreset == preset
-                              ? Icons.radio_button_checked_rounded
-                              : Icons.radio_button_off_rounded,
-                          size: 19,
+              const SizedBox(height: 8),
+              for (final preset in AdminLockReasonPreset.values) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: InkWell(
+                    key: ValueKey('lock_reason_preset_${preset.code}'),
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => setState(() {
+                      _selectedPreset = preset;
+                      _validationError = null;
+                    }),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _selectedPreset == preset
+                            ? AdminColors.crimsonSoftBg
+                            : AdminColors.subtleSurface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
                           color: _selectedPreset == preset
-                              ? AppColors.expense
-                              : AppColors.slate400,
+                              ? AdminColors.crimson
+                              : AdminColors.cardBorder,
+                          width: _selectedPreset == preset ? 1.3 : 1,
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            preset.label,
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              fontWeight: _selectedPreset == preset
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                              color: AppColors.slate800,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _selectedPreset == preset
+                                ? Icons.radio_button_checked_rounded
+                                : Icons.radio_button_off_rounded,
+                            size: 18,
+                            color: _selectedPreset == preset
+                                ? AdminColors.crimson
+                                : AdminColors.inkMuted,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              preset.label,
+                              style: GoogleFonts.inter(
+                                fontSize: 13,
+                                fontWeight: _selectedPreset == preset
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: AdminColors.inkPrimary,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              const SizedBox(height: 12),
+              ],
+              const SizedBox(height: 8),
               TextField(
                 key: const ValueKey('admin_lock_reason_input'),
                 controller: _noteCtrl,
@@ -1481,30 +1862,46 @@ class _LockAccountDialogState extends State<_LockAccountDialog> {
                     setState(() => _validationError = null);
                   }
                 },
-                decoration: InputDecoration(
+                decoration: AdminColors.formInputDecoration(
                   labelText: _selectedPreset == AdminLockReasonPreset.other
                       ? 'Ghi chú chi tiết (bắt buộc)'
                       : 'Ghi chú bổ sung (tùy chọn)',
                   hintText:
                       'Nhập thông tin cụ thể hiển thị cho người dùng và lưu vào Nhật ký quản trị...',
                   errorText: _validationError,
-                  isDense: true,
                 ),
               ),
             ],
           ),
         ),
       ),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Hủy'),
+          child: Text(
+            'Hủy',
+            style: GoogleFonts.inter(
+              fontWeight: FontWeight.w600,
+              color: AdminColors.inkSecondary,
+            ),
+          ),
         ),
         FilledButton(
           key: const ValueKey('admin_confirm_lock_btn'),
-          style: FilledButton.styleFrom(backgroundColor: AppColors.expense),
+          style: FilledButton.styleFrom(
+            backgroundColor: AdminColors.crimson,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
           onPressed: _submit,
-          child: const Text('Xác nhận Khóa'),
+          child: Text(
+            'Xác nhận Khóa',
+            style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+          ),
         ),
       ],
     );
@@ -1534,11 +1931,35 @@ class _UnlockAccountDialogState extends State<_UnlockAccountDialog> {
   Widget build(BuildContext context) {
     final user = widget.targetUser;
     return AlertDialog(
-      title: const Row(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: Row(
         children: [
-          Icon(Icons.lock_open_rounded, color: AppColors.income, size: 22),
-          SizedBox(width: 8),
-          Expanded(child: Text('Xác nhận Mở khóa tài khoản')),
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AdminColors.emeraldSoftBg,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.lock_open_rounded,
+              color: AdminColors.emerald,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Xác nhận Mở khóa tài khoản',
+              style: GoogleFonts.inter(
+                fontSize: 16.5,
+                fontWeight: FontWeight.w700,
+                color: AdminColors.inkPrimary,
+              ),
+            ),
+          ),
         ],
       ),
       content: ConstrainedBox(
@@ -1551,24 +1972,25 @@ class _UnlockAccountDialogState extends State<_UnlockAccountDialog> {
               'Khôi phục quyền truy cập cho tài khoản "${user.email}".',
               style: GoogleFonts.inter(
                 fontSize: 13,
-                color: AppColors.slate700,
+                color: AdminColors.inkPrimary,
+                height: 1.4,
               ),
             ),
             if (user.lockReason != null && user.lockReason!.isNotEmpty) ...[
               const SizedBox(height: 10),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(11),
                 decoration: BoxDecoration(
-                  color: AppColors.slate50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.slate200),
+                  color: AdminColors.subtleSurface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AdminColors.cardBorder),
                 ),
                 child: Text(
                   'Lý do khóa trước đó: ${user.lockReason!}',
                   style: GoogleFonts.inter(
                     fontSize: 12,
-                    color: AppColors.slate600,
+                    color: AdminColors.inkSecondary,
                   ),
                 ),
               ),
@@ -1579,25 +2001,41 @@ class _UnlockAccountDialogState extends State<_UnlockAccountDialog> {
               controller: _noteCtrl,
               maxLines: 2,
               maxLength: 300,
-              decoration: const InputDecoration(
+              decoration: AdminColors.formInputDecoration(
                 labelText: 'Ghi chú mở khóa (tùy chọn)',
                 hintText: 'VD: Đã xác minh thông tin chủ tài khoản',
-                isDense: true,
               ),
             ),
           ],
         ),
       ),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Hủy'),
+          child: Text(
+            'Hủy',
+            style: GoogleFonts.inter(
+              fontWeight: FontWeight.w600,
+              color: AdminColors.inkSecondary,
+            ),
+          ),
         ),
         FilledButton(
           key: const ValueKey('admin_confirm_lock_btn'),
-          style: FilledButton.styleFrom(backgroundColor: AppColors.income),
+          style: FilledButton.styleFrom(
+            backgroundColor: AdminColors.emerald,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
           onPressed: () => Navigator.of(context).pop(_noteCtrl.text.trim()),
-          child: const Text('Xác nhận Mở khóa'),
+          child: Text(
+            'Xác nhận Mở khóa',
+            style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+          ),
         ),
       ],
     );

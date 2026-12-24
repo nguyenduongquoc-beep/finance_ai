@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/receipt_info.dart';
 import '../../models/saving_goal_model.dart';
 import '../../models/transaction_model.dart';
 import '../../models/wallet_model.dart';
@@ -16,12 +17,21 @@ import 'add_transaction_screen.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
+import '../../widgets/receipt_details_card.dart';
 
 /// 12. Chi tiết giao dịch - cho phép Sửa / Xóa / Xem ảnh đính kèm
 class TransactionDetailScreen extends StatelessWidget {
   final AppTransaction transaction;
+  final FirestoreService? firestoreService;
 
-  const TransactionDetailScreen({super.key, required this.transaction});
+  const TransactionDetailScreen({
+    super.key,
+    required this.transaction,
+    this.firestoreService,
+  });
+
+  FirebaseFirestore _resolveDb() =>
+      firestoreService?.firestoreInstance ?? FirebaseFirestore.instance;
 
   IconData getCategoryIcon(String? iconName, String type) {
     if (iconName == null) {
@@ -59,13 +69,14 @@ class TransactionDetailScreen extends StatelessWidget {
     final yesterday = DateTime(now.year, now.month, now.day - 1);
     final txDate = DateTime(date.year, date.month, date.day);
     final dateStr = DateFormat('dd/MM/yyyy').format(date);
+    final hasTime = date.hour != 0 || date.minute != 0;
+    final timeSuffix = hasTime ? ' · ${DateFormat('HH:mm').format(date)}' : '';
     if (txDate == today) {
-      return AppLocalizations.tr('tx_detail_today', params: {'date': dateStr});
+      return '${AppLocalizations.tr('tx_detail_today', params: {'date': dateStr})}$timeSuffix';
     } else if (txDate == yesterday) {
-      return AppLocalizations.tr('tx_detail_yesterday',
-          params: {'date': dateStr});
+      return '${AppLocalizations.tr('tx_detail_yesterday', params: {'date': dateStr})}$timeSuffix';
     } else {
-      return dateStr;
+      return '$dateStr$timeSuffix';
     }
   }
 
@@ -86,30 +97,21 @@ class TransactionDetailScreen extends StatelessWidget {
     DocumentSnapshot? goalDoc;
 
     try {
+      final db = (hasWallet || hasCategory || isTransfer || isGoalTx)
+          ? _resolveDb()
+          : null;
       final results = await Future.wait([
         hasWallet
-            ? FirebaseFirestore.instance
-                .collection('wallets')
-                .doc(transaction.walletId)
-                .get()
+            ? db!.collection('wallets').doc(transaction.walletId).get()
             : Future.value(null),
         hasCategory
-            ? FirebaseFirestore.instance
-                .collection('categories')
-                .doc(transaction.categoryId)
-                .get()
+            ? db!.collection('categories').doc(transaction.categoryId).get()
             : Future.value(null),
         isTransfer
-            ? FirebaseFirestore.instance
-                .collection('wallets')
-                .doc(transaction.toWalletId!)
-                .get()
+            ? db!.collection('wallets').doc(transaction.toWalletId!).get()
             : Future.value(null),
         isGoalTx
-            ? FirebaseFirestore.instance
-                .collection('savingGoals')
-                .doc(transaction.goalId!)
-                .get()
+            ? db!.collection('savingGoals').doc(transaction.goalId!).get()
             : Future.value(null),
       ]);
 
@@ -164,17 +166,287 @@ class TransactionDetailScreen extends StatelessWidget {
     };
   }
 
+  bool _isBusinessSafeguardError(String errorMsg) {
+    return errorMsg == AppLocalizations.tr('svc_tbl_del_goal_missing') ||
+        errorMsg == AppLocalizations.tr('svc_tbl_undo_goal_wdr') ||
+        errorMsg == AppLocalizations.tr('svc_tbl_undo_goal_wdr_over_target') ||
+        errorMsg == AppLocalizations.tr('svc_tbl_undo_inc') ||
+        errorMsg == AppLocalizations.tr('svc_tbl_undo_trf');
+  }
+
+  Future<void> _showGoalDepositBlockedDialog(
+    BuildContext context, {
+    double? remainingAmount,
+  }) async {
+    final isDark = context.isDarkMode;
+    final warningColor = isDark ? AppColors.goldGlow : AppColors.warning;
+    final guideBg =
+        isDark ? const Color(0xFF111C33) : AppColors.warningBackground;
+    final guideBorder = warningColor.withValues(alpha: isDark ? 0.34 : 0.30);
+    final guideTextColor =
+        isDark ? const Color(0xFFE2E8F0) : AppColors.slate600;
+
+    final description = remainingAmount != null
+        ? context.tr(
+            'tx_detail_dep_blocked_desc_with_rem',
+            params: {
+              'amount': AppFormatters.currency(transaction.amount),
+              'remaining': AppFormatters.currency(remainingAmount),
+            },
+          )
+        : context.tr('tx_detail_dep_blocked_desc_generic');
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('tx_detail_dep_blocked_dialog'),
+        title: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: warningColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                Icons.info_outline_rounded,
+                color: warningColor,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                ctx.tr('tx_detail_dep_blocked_title'),
+                style: TextStyle(
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w700,
+                  color: ctx.appTextPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                description,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.5,
+                  color: isDark ? const Color(0xFFCBD5E1) : ctx.appTextSecondary,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: guideBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: guideBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      ctx.tr('tx_detail_dep_blocked_options_title'),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: ctx.appTextPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.savings_outlined,
+                            size: 17,
+                            color: ctx.appAccent,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            ctx.tr('tx_detail_dep_blocked_opt1'),
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.45,
+                              color: guideTextColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.history_rounded,
+                            size: 17,
+                            color: warningColor,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            ctx.tr('tx_detail_dep_blocked_opt2'),
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.45,
+                              color: guideTextColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            style: TextButton.styleFrom(
+              foregroundColor: ctx.appAccent,
+              minimumSize: const Size(48, 44),
+            ),
+            child: Text(
+              ctx.tr('tx_detail_understood'),
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleDeleteTransaction(
+    BuildContext context,
+    FirestoreService service,
+  ) async {
+    final isGoalDeposit = transaction.type == 'goal_deposit';
+    final isGoalWithdraw = transaction.type == 'goal_withdraw';
+    final isGoalTx = isGoalDeposit || isGoalWithdraw;
+
+    // Kiểm tra trước nhanh cho giao dịch mục tiêu để hiện hướng dẫn thân thiện ngay lập tức
+    if (isGoalTx) {
+      if (transaction.goalId == null || transaction.goalId!.isEmpty) {
+        AppSnackbar.show(
+          context,
+          context.tr('svc_tbl_del_goal_missing'),
+          isWarning: true,
+        );
+        return;
+      }
+
+      try {
+        final goalSnap = await _resolveDb()
+            .collection('savingGoals')
+            .doc(transaction.goalId!)
+            .get();
+        if (!context.mounted) return;
+        if (!goalSnap.exists || goalSnap.data() == null) {
+          AppSnackbar.show(
+            context,
+            context.tr('svc_tbl_del_goal_missing'),
+            isWarning: true,
+          );
+          return;
+        }
+        if (isGoalDeposit) {
+          final goalObj = SavingGoal.fromMap(
+            goalSnap.data()!,
+            goalSnap.id,
+          );
+          final blockedBySaved = transaction.amount > goalObj.savedAmount;
+          final blockedBySource = goalObj.hasTrackedSources &&
+              transaction.amount >
+                  goalObj.withdrawableForWallet(transaction.walletId);
+          if (blockedBySaved || blockedBySource) {
+            final remaining = goalObj.hasTrackedSources
+                ? goalObj.withdrawableForWallet(transaction.walletId)
+                : goalObj.savedAmount;
+            await _showGoalDepositBlockedDialog(
+              context,
+              remainingAmount: remaining,
+            );
+            return;
+          }
+        }
+      } catch (_) {
+        // Nếu kiểm tra nhanh lỗi mạng, vẫn tiếp tục luồng chuẩn để Firestore xử lý
+      }
+    }
+
+    if (!context.mounted) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('tx_detail_delete_title')),
+        content: Text(
+          isGoalTx
+              ? ctx.tr('tx_detail_delete_goal_msg')
+              : ctx.tr('tx_detail_delete_msg'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('common_cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              ctx.tr('common_delete'),
+              style: TextStyle(color: ctx.appExpense),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      try {
+        await service.deleteTransaction(transaction);
+        if (context.mounted) Navigator.of(context).pop();
+      } catch (e) {
+        if (!context.mounted) return;
+        final errorMsg = e.toString().replaceFirst('Exception: ', '').trim();
+        if (isGoalDeposit &&
+            errorMsg == AppLocalizations.tr('svc_tbl_del_goal_dep')) {
+          await _showGoalDepositBlockedDialog(context);
+        } else if (_isBusinessSafeguardError(errorMsg)) {
+          AppSnackbar.show(context, errorMsg, isWarning: true);
+        } else {
+          AppSnackbar.show(context, errorMsg, isError: true);
+        }
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final firestoreService = FirestoreService();
+    final service = firestoreService ?? FirestoreService();
     final isGoalDeposit = transaction.type == 'goal_deposit';
     final isGoalWithdraw = transaction.type == 'goal_withdraw';
     final isGoalTx = isGoalDeposit || isGoalWithdraw;
     final isTransfer = transaction.type == 'transfer' || isGoalTx;
     final isIncome = transaction.type == 'income';
     final color = isTransfer
-        ? AppColors.info
-        : (isIncome ? AppColors.income : AppColors.expense);
+        ? context.appAccent
+        : (isIncome ? context.appIncome : context.appExpense);
 
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -436,6 +708,17 @@ class TransactionDetailScreen extends StatelessWidget {
                           ),
                         ),
                       ],
+                      if (transaction.receiptDetails != null) ...[
+                        Divider(
+                            height: 24,
+                            thickness: 0.5,
+                            color: context.appBorder),
+                        ReceiptDetailsCard(
+                          receipt:
+                              ReceiptInfo.fromJson(transaction.receiptDetails!),
+                          titleOverride: context.tr('ocr_detail_section'),
+                        ),
+                      ],
                       if (transaction.image != null &&
                           transaction.image!.isNotEmpty) ...[
                         Divider(
@@ -494,6 +777,72 @@ class TransactionDetailScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (isGoalDeposit &&
+                    goalObj != null &&
+                    (transaction.amount > goalObj.savedAmount ||
+                        (goalObj.hasTrackedSources &&
+                            transaction.amount >
+                                goalObj.withdrawableForWallet(
+                                    transaction.walletId)))) ...[
+                  const SizedBox(height: 16),
+                  Builder(
+                    builder: (ctx) {
+                      final isDark = ctx.isDarkMode;
+                      final warnAccent =
+                          isDark ? AppColors.goldGlow : AppColors.warning;
+                      final remaining = goalObj.hasTrackedSources
+                          ? goalObj.withdrawableForWallet(transaction.walletId)
+                          : goalObj.savedAmount;
+                      return Container(
+                        key: const ValueKey('tx_detail_goal_dep_locked_banner'),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF231D12)
+                              : AppColors.warningBackground,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: warnAccent.withValues(
+                              alpha: isDark ? 0.36 : 0.35,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 1),
+                              child: Icon(
+                                Icons.info_outline_rounded,
+                                size: 19,
+                                color: warnAccent,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                ctx.tr(
+                                  'tx_detail_dep_locked_banner',
+                                  params: {
+                                    'remaining':
+                                        AppFormatters.currency(remaining),
+                                  },
+                                ),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.48,
+                                  color: isDark
+                                      ? const Color(0xFFFEF3C7)
+                                      : AppColors.slate600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ],
             ),
           );
@@ -508,46 +857,9 @@ class TransactionDetailScreen extends StatelessWidget {
                 child: AppOutlinedButton(
                   text: context.tr('common_delete'),
                   icon: Icons.delete_outline_rounded,
-                  textColor: AppColors.expense,
-                  borderColor: AppColors.expense.withValues(alpha: 0.5),
-                  onPressed: () async {
-                    final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: Text(context.tr('tx_detail_delete_title')),
-                        content: Text(
-                          isGoalTx
-                              ? context.tr('tx_detail_delete_goal_msg')
-                              : context.tr('tx_detail_delete_msg'),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: Text(context.tr('common_cancel')),
-                          ),
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: Text(
-                              context.tr('common_delete'),
-                              style: const TextStyle(color: AppColors.expense),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirm == true) {
-                      try {
-                        await firestoreService.deleteTransaction(transaction);
-                        if (context.mounted) Navigator.of(context).pop();
-                      } catch (e) {
-                        if (context.mounted) {
-                          final errorMsg =
-                              e.toString().replaceFirst('Exception: ', '');
-                          AppSnackbar.show(context, errorMsg, isError: true);
-                        }
-                      }
-                    }
-                  },
+                  textColor: context.appExpense,
+                  borderColor: context.appExpense.withValues(alpha: 0.55),
+                  onPressed: () => _handleDeleteTransaction(context, service),
                 ),
               ),
               if (!isGoalTx) ...[

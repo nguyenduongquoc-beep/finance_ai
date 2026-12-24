@@ -34,13 +34,13 @@ class AppSnackbar {
       iconData = Icons.warning_amber_rounded;
       effectiveDuration = duration ?? const Duration(milliseconds: 2800);
     } else if (isInfo) {
-      bg = AppColors.primary;
-      iconColor = Colors.white;
+      bg = isDark ? const Color(0xFF162442) : AppColors.primary;
+      iconColor = isDark ? AppColors.neonCyan : Colors.white;
       iconData = Icons.info_outline_rounded;
       effectiveDuration = duration ?? const Duration(milliseconds: 2200);
     } else {
-      bg = isDark ? const Color(0xFF1E293B) : const Color(0xFF0F172A);
-      iconColor = AppColors.income;
+      bg = isDark ? const Color(0xFF162442) : const Color(0xFF0F172A);
+      iconColor = isDark ? AppColors.emeraldBright : AppColors.income;
       iconData = Icons.check_circle_rounded;
       effectiveDuration = duration ?? const Duration(milliseconds: 2200);
     }

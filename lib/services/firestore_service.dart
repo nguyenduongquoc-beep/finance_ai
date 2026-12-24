@@ -1175,18 +1175,20 @@ class FirestoreService {
             walletSnap.data() as Map<String, dynamic>, walletSnap.id);
       }
 
+      DocumentSnapshot? toWalletSnap;
       Wallet? toWallet;
       if (toWalletRef != null) {
-        final toWalletSnap = await transaction.get(toWalletRef);
+        toWalletSnap = await transaction.get(toWalletRef);
         if (toWalletSnap.exists) {
           toWallet = Wallet.fromMap(
               toWalletSnap.data() as Map<String, dynamic>, toWalletSnap.id);
         }
       }
 
+      DocumentSnapshot? goalSnap;
       SavingGoal? goal;
       if (goalRef != null) {
-        final goalSnap = await transaction.get(goalRef);
+        goalSnap = await transaction.get(goalRef);
         if (goalSnap.exists) {
           goal = SavingGoal.fromMap(
               goalSnap.data() as Map<String, dynamic>, goalSnap.id);
@@ -1194,40 +1196,41 @@ class FirestoreService {
       }
 
       final effects = TransactionBusinessLogic.processDeleteTransaction(
-        tx: tx,
+        tx: deletedTx,
         wallet: wallet,
         toWallet: toWallet,
         goal: goal,
       );
 
+      // Mọi lệnh ghi phải thực hiện sau khi đã hoàn tất toàn bộ lệnh đọc trong runTransaction
       if (walletSnap.exists && effects.newSourceBalance != null) {
         transaction.update(walletRef, {'balance': effects.newSourceBalance});
       }
-      if (toWalletRef != null && effects.newTargetBalance != null) {
-        final toSnap = await transaction.get(toWalletRef);
-        if (toSnap.exists) {
-          transaction
-              .update(toWalletRef, {'balance': effects.newTargetBalance});
-        }
+      if (toWalletRef != null &&
+          toWalletSnap != null &&
+          toWalletSnap.exists &&
+          effects.newTargetBalance != null) {
+        transaction.update(toWalletRef, {'balance': effects.newTargetBalance});
       }
-      if (goalRef != null && effects.newGoalSavedAmount != null) {
-        final gSnap = await transaction.get(goalRef);
-        if (gSnap.exists) {
-          final goalUpdates = <String, dynamic>{
-            'savedAmount': effects.newGoalSavedAmount,
+      if (goalRef != null &&
+          goalSnap != null &&
+          goalSnap.exists &&
+          effects.newGoalSavedAmount != null) {
+        final goalUpdates = <String, dynamic>{
+          'savedAmount': effects.newGoalSavedAmount,
+        };
+        if (effects.newGoalWalletSources != null) {
+          goalUpdates['sourcesSynced'] = true;
+          goalUpdates['walletSources'] = {
+            for (final entry in effects.newGoalWalletSources!.entries)
+              entry.key: entry.value.toMap(),
           };
-          if (effects.newGoalWalletSources != null) {
-            goalUpdates['walletSources'] = {
-              for (final entry in effects.newGoalWalletSources!.entries)
-                entry.key: entry.value.toMap(),
-            };
-          }
-          if (effects.newGoalDeposits != null) {
-            goalUpdates['deposits'] =
-                effects.newGoalDeposits!.map((d) => d.toMap()).toList();
-          }
-          transaction.update(goalRef, goalUpdates);
         }
+        if (effects.newGoalDeposits != null) {
+          goalUpdates['deposits'] =
+              effects.newGoalDeposits!.map((d) => d.toMap()).toList();
+        }
+        transaction.update(goalRef, goalUpdates);
       }
 
       wasDeleted = true;
@@ -1367,7 +1370,17 @@ class FirestoreService {
   }
 
   Future<void> deleteSavingGoal(String goalId) async {
-    await _db.collection('savingGoals').doc(goalId).delete();
+    final goalRef = _db.collection('savingGoals').doc(goalId);
+    await _db.runTransaction((transaction) async {
+      final snap = await transaction.get(goalRef);
+      if (!snap.exists) return;
+      final goal = SavingGoal.fromMap(
+        snap.data() as Map<String, dynamic>,
+        snap.id,
+      );
+      TransactionBusinessLogic.validateDeleteSavingGoal(goal);
+      transaction.delete(goalRef);
+    });
     FinancialContextRevisionTracker.notifyDataMutated();
   }
 

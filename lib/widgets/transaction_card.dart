@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../l10n/app_localizations.dart';
 import '../models/category_model.dart';
 import '../models/saving_goal_model.dart';
 import '../models/transaction_model.dart';
 import '../models/wallet_model.dart';
+import '../utils/category_icons.dart';
 import '../utils/category_localization_helper.dart';
 import '../utils/constants.dart';
 import '../utils/formatters.dart';
 import '../utils/transaction_note_localization_helper.dart';
 import 'app_card.dart';
 
-/// Widget hiển thị một dòng giao dịch trong danh sách chuẩn Fintech
+/// Widget hiển thị một dòng giao dịch theo phong cách sổ cái Fintech tinh gọn.
+/// Khi [embedded] = true, hiển thị dạng hàng phẳng để ghép vào một danh sách hợp nhất.
 class TransactionCard extends StatelessWidget {
   final AppTransaction transaction;
   final Category? category;
@@ -18,6 +21,7 @@ class TransactionCard extends StatelessWidget {
   final SavingGoal? goal;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry margin;
+  final bool embedded;
 
   const TransactionCard({
     super.key,
@@ -27,52 +31,65 @@ class TransactionCard extends StatelessWidget {
     this.goal,
     this.onTap,
     this.margin = const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    this.embedded = false,
   });
 
-  IconData _getCategoryIcon(String? iconName) {
-    switch (iconName) {
-      case 'work':
-        return Icons.work_outline_rounded;
-      case 'card_giftcard':
-        return Icons.card_giftcard_rounded;
-      case 'storefront':
-        return Icons.storefront_rounded;
-      case 'restaurant':
-        return Icons.restaurant_rounded;
-      case 'shopping_bag':
-        return Icons.shopping_bag_outlined;
-      case 'local_gas_station':
-        return Icons.local_gas_station_rounded;
-      case 'school':
-        return Icons.school_outlined;
-      case 'movie':
-        return Icons.movie_outlined;
-      case 'flight':
-        return Icons.flight_takeoff_rounded;
-      case 'local_hospital':
-        return Icons.local_hospital_outlined;
-      default:
-        return Icons.receipt_long_rounded;
+  String _formatDateMeta(BuildContext context, DateTime date) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final txDay = DateTime(date.year, date.month, date.day);
+    final diffDays = today.difference(txDay).inDays;
+    final hasExplicitTime = date.hour != 0 || date.minute != 0;
+
+    if (diffDays == 0 && hasExplicitTime) {
+      return context.tr(
+        'home_tx_today_time',
+        params: {'time': DateFormat('HH:mm').format(date)},
+      );
     }
+    if (diffDays == 1 && hasExplicitTime) {
+      return context.tr(
+        'home_tx_yesterday_time',
+        params: {'time': DateFormat('HH:mm').format(date)},
+      );
+    }
+    if (date.year == now.year) {
+      return DateFormat('dd/MM').format(date);
+    }
+    return AppFormatters.date(date);
   }
 
   @override
   Widget build(BuildContext context) {
     final isGoalDeposit = transaction.type == 'goal_deposit';
     final isGoalWithdraw = transaction.type == 'goal_withdraw';
-    final isTransfer = transaction.type == 'transfer' || isGoalDeposit || isGoalWithdraw;
+    final isTransfer =
+        transaction.type == 'transfer' || isGoalDeposit || isGoalWithdraw;
     final isIncome = transaction.type == 'income';
+    final isDark = context.isDarkMode;
     final amountColor = isTransfer
         ? context.appTextPrimary
-        : (isIncome ? AppColors.income : AppColors.expense);
+        : (isIncome ? context.appIncome : context.appExpense);
+    final iconAccent = (isGoalDeposit || isGoalWithdraw)
+        ? AppColors.goldGlow
+        : (isTransfer
+            ? context.appAccent
+            : (category != null
+                ? Color(category!.color)
+                : (isIncome ? context.appIncome : context.appExpense)));
 
-    final localizedNote = TransactionNoteLocalizationHelper.localizeNoteWithContext(
+    final localizedNote =
+        TransactionNoteLocalizationHelper.localizeNoteWithContext(
       context,
       transaction,
       wallet: wallet,
       goal: goal,
     );
-    final hasNote = localizedNote.trim().isNotEmpty;
+    final displayNoteTitle = localizedNote
+        .split('\n')
+        .map((line) => line.trim())
+        .firstWhere((line) => line.isNotEmpty, orElse: () => '');
+    final hasNote = displayNoteTitle.isNotEmpty;
     final categoryLabel = isGoalDeposit
         ? context.tr('tx_card_goal_deposit')
         : isGoalWithdraw
@@ -83,32 +100,41 @@ class TransactionCard extends StatelessWidget {
                     ? CategoryLocalizationHelper.localizeNameWithContext(
                         context, category!.name)
                     : context.tr('tx_card_unknown_category'));
-    final titleText = hasNote ? localizedNote : categoryLabel;
-    final subtitleText = hasNote ? categoryLabel : null;
+    final titleText = hasNote ? displayNoteTitle : categoryLabel;
+    final dateMeta = _formatDateMeta(context, transaction.date);
+    final subtitleText = hasNote ? '$categoryLabel · $dateMeta' : dateMeta;
 
-    final iconColor = isTransfer
-        ? context.appTextSecondary
-        : (isIncome ? AppColors.income : AppColors.expense);
-
-    return AppCard(
-      onTap: onTap,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      margin: margin,
+    final rowContent = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: embedded ? 16 : 14,
+        vertical: embedded ? 13 : 12,
+      ),
       child: Row(
         children: [
           Container(
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: context.isDarkMode ? AppColors.slate700 : AppColors.slate100,
-              borderRadius: BorderRadius.circular(AppColors.radiusControl),
+              color: isDark
+                  ? iconAccent.withValues(alpha: 0.16)
+                  : context.appInputFill,
+              borderRadius: isDark ? BorderRadius.circular(11) : null,
+              shape: isDark ? BoxShape.rectangle : BoxShape.circle,
+              border: isDark
+                  ? Border.all(
+                      color: iconAccent.withValues(alpha: 0.30),
+                      width: 1,
+                    )
+                  : null,
             ),
             child: Icon(
               (isGoalDeposit || isGoalWithdraw)
                   ? Icons.savings_outlined
-                  : (isTransfer ? Icons.swap_horiz_rounded : _getCategoryIcon(category?.icon)),
-              color: iconColor,
-              size: 20,
+                  : (isTransfer
+                      ? Icons.swap_horiz_rounded
+                      : categoryIconData(category?.icon)),
+              color: isDark ? iconAccent : context.appTextPrimary,
+              size: 19,
             ),
           ),
           const SizedBox(width: 12),
@@ -129,7 +155,7 @@ class TransactionCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  subtitleText ?? AppFormatters.date(transaction.date),
+                  subtitleText,
                   style: TextStyle(
                     fontSize: 12,
                     color: context.appTextSecondary,
@@ -142,7 +168,7 @@ class TransactionCard extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 120),
+            constraints: const BoxConstraints(maxWidth: 124),
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerRight,
@@ -161,6 +187,24 @@ class TransactionCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+
+    if (embedded) {
+      return Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          child: rowContent,
+        ),
+      );
+    }
+
+    return AppCard(
+      onTap: onTap,
+      borderRadius: AppColors.radiusCard,
+      padding: EdgeInsets.zero,
+      margin: margin,
+      child: rowContent,
     );
   }
 }

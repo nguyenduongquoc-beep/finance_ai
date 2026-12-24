@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../../utils/constants.dart';
 import '../services/admin_http_helper.dart';
 import '../services/admin_web_service.dart';
@@ -39,10 +40,10 @@ class AdminColors {
   static const Color amber = Color(0xFFD97706);
   static const Color amberSoftBg = Color(0xFFFEF3C7);
 
-  // Hệ thống chữ trung tính sắc nét
+  // Hệ thống chữ trung tính sắc nét (tương phản >= 4.5:1 trên nền sáng)
   static const Color inkPrimary = Color(0xFF0F1E38);
   static const Color inkSecondary = Color(0xFF5D6F8A);
-  static const Color inkMuted = Color(0xFF8C9BB2);
+  static const Color inkMuted = Color(0xFF6B7C96);
 
   static BoxDecoration elevatedCard({double radius = 16}) {
     return BoxDecoration(
@@ -56,6 +57,460 @@ class AdminColors {
           offset: const Offset(0, 4),
         ),
       ],
+    );
+  }
+
+  static InputDecoration searchInputDecoration({
+    required String hintText,
+    Widget? suffixIcon,
+  }) {
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: GoogleFonts.inter(
+        fontSize: 13,
+        color: inkMuted,
+      ),
+      prefixIcon: const Icon(
+        Icons.search_rounded,
+        size: 19,
+        color: inkSecondary,
+      ),
+      suffixIcon: suffixIcon,
+      filled: true,
+      fillColor: subtleSurface,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(11),
+        borderSide: const BorderSide(color: cardBorder),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(11),
+        borderSide: const BorderSide(color: cardBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(11),
+        borderSide: const BorderSide(color: blue, width: 1.5),
+      ),
+    );
+  }
+
+  static InputDecoration formInputDecoration({
+    required String labelText,
+    String? hintText,
+    String? errorText,
+  }) {
+    return InputDecoration(
+      labelText: labelText,
+      hintText: hintText,
+      errorText: errorText,
+      labelStyle: GoogleFonts.inter(
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+        color: inkSecondary,
+      ),
+      hintStyle: GoogleFonts.inter(
+        fontSize: 13,
+        color: inkMuted,
+      ),
+      filled: true,
+      fillColor: subtleSurface,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(11),
+        borderSide: const BorderSide(color: cardBorder),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(11),
+        borderSide: const BorderSide(color: cardBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(11),
+        borderSide: const BorderSide(color: blue, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(11),
+        borderSide: const BorderSide(color: crimson, width: 1.3),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(11),
+        borderSide: const BorderSide(color: crimson, width: 1.5),
+      ),
+    );
+  }
+}
+
+/// Dữ liệu thẻ chỉ số tóm tắt hiển thị trên dải KPI đầu mỗi phân hệ Admin.
+class AdminMetricItem {
+  final Key? key;
+  final String title;
+  final String value;
+  final String? subtitle;
+  final IconData icon;
+  final Color accentColor;
+  final Color iconBackgroundColor;
+
+  const AdminMetricItem({
+    this.key,
+    required this.title,
+    required this.value,
+    this.subtitle,
+    required this.icon,
+    required this.accentColor,
+    required this.iconBackgroundColor,
+  });
+}
+
+/// Dải thẻ KPI gọn nhẹ tự co giãn theo độ rộng màn hình (1 / 2 / 3 / 4 cột).
+class AdminKpiStrip extends StatelessWidget {
+  final List<AdminMetricItem> items;
+
+  const AdminKpiStrip({
+    super.key,
+    required this.items,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth;
+        final int cols;
+        if (maxW >= 940) {
+          cols = items.length >= 4 ? 4 : items.length;
+        } else if (maxW >= 540) {
+          cols = items.length == 1 ? 1 : 2;
+        } else {
+          cols = 1;
+        }
+
+        const spacing = 12.0;
+        final cardWidth = (maxW - spacing * (cols - 1)) / cols;
+
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: [
+            for (final item in items)
+              SizedBox(
+                width: cardWidth,
+                child: Container(
+                  key: item.key,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  decoration: AdminColors.elevatedCard(radius: 14),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: item.iconBackgroundColor,
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: Icon(
+                          item.icon,
+                          color: item.accentColor,
+                          size: 21,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AdminColors.inkSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              item.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                fontSize: 22,
+                                height: 1.15,
+                                fontWeight: FontWeight.w800,
+                                color: AdminColors.inkPrimary,
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                            if (item.subtitle != null &&
+                                item.subtitle!.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                item.subtitle!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 11,
+                                  color: AdminColors.inkMuted,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Chip lọc Blue & White đồng bộ dùng cho các thanh bộ lọc ở màn hình quản trị.
+class AdminFilterPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final Color accentColor;
+  final Color? selectedBackground;
+  final IconData? icon;
+
+  const AdminFilterPill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.accentColor = AdminColors.blue,
+    this.selectedBackground,
+    this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final activeBg =
+        selectedBackground ?? accentColor.withValues(alpha: 0.11);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 34),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected ? activeBg : AdminColors.subtleSurface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? accentColor : AdminColors.cardBorder,
+              width: selected ? 1.4 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(
+                  icon,
+                  size: 14,
+                  color: selected ? accentColor : AdminColors.inkSecondary,
+                ),
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: selected ? accentColor : AdminColors.inkSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Dải thông báo nghiệp vụ/bảo mật gọn gàng đồng bộ trên các màn hình Admin.
+class AdminBannerStrip extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Color accentColor;
+  final Color backgroundColor;
+  final Widget? trailing;
+
+  const AdminBannerStrip({
+    super.key,
+    required this.icon,
+    required this.text,
+    this.accentColor = AdminColors.blue,
+    this.backgroundColor = AdminColors.blueSoftBg,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accentColor.withValues(alpha: 0.22)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, size: 17, color: accentColor),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: GoogleFonts.inter(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: AdminColors.inkPrimary,
+                height: 1.35,
+              ),
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 10),
+            trailing!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Huy hiệu trạng thái dạng dot + text có độ tương phản cao, tránh chỉ báo bằng màu đơn thuần.
+class AdminDotPill extends StatelessWidget {
+  final String label;
+  final Color color;
+  final Color backgroundColor;
+  final bool showDot;
+  final IconData? icon;
+
+  const AdminDotPill({
+    super.key,
+    required this.label,
+    required this.color,
+    required this.backgroundColor,
+    this.showDot = true,
+    this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.22)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: color),
+            const SizedBox(width: 4),
+          ] else if (showDot) ...[
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ô tìm kiếm dùng chung cho các danh sách quản trị Web Admin.
+class AdminSearchField extends StatelessWidget {
+  final Key? fieldKey;
+  final TextEditingController controller;
+  final String hintText;
+  final String query;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  const AdminSearchField({
+    super.key,
+    this.fieldKey,
+    required this.controller,
+    required this.hintText,
+    required this.query,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      key: fieldKey,
+      controller: controller,
+      onChanged: onChanged,
+      style: GoogleFonts.inter(
+        fontSize: 13,
+        color: AdminColors.inkPrimary,
+      ),
+      decoration: AdminColors.searchInputDecoration(
+        hintText: hintText,
+        suffixIcon: query.isNotEmpty
+            ? IconButton(
+                tooltip: 'Xóa từ khóa tìm kiếm',
+                icon: const Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: AdminColors.inkSecondary,
+                ),
+                onPressed: onClear,
+              )
+            : null,
+      ),
     );
   }
 }
@@ -98,7 +553,7 @@ void showAdminSnackBar(
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(message),
-      backgroundColor: isError ? AppColors.expense : AppColors.income,
+      backgroundColor: isError ? AdminColors.crimson : AdminColors.emerald,
       behavior: SnackBarBehavior.floating,
       duration: Duration(seconds: isError ? 5 : 3),
     ),
@@ -121,7 +576,7 @@ Future<AdminConfirmResult?> showAdminConfirmDialog({
   required String message,
   String confirmLabel = 'Xác nhận',
   String cancelLabel = 'Hủy',
-  Color confirmColor = AppColors.primary,
+  Color confirmColor = AdminColors.blue,
   bool showNoteField = false,
   String noteLabel = 'Ghi chú thay đổi (Change Note)',
   String noteHint = 'Mô tả ngắn lý do thay đổi để lưu Audit Log...',
@@ -200,10 +655,44 @@ class _AdminConfirmDialogState extends State<_AdminConfirmDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final isDanger = widget.confirmColor == AdminColors.crimson ||
+        widget.confirmColor == AppColors.expense;
+
     return AlertDialog(
-      title: Text(
-        widget.title,
-        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: isDanger
+                  ? AdminColors.crimsonSoftBg
+                  : AdminColors.blueSoftBg,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              isDanger
+                  ? Icons.warning_amber_rounded
+                  : Icons.help_outline_rounded,
+              color: isDanger ? AdminColors.crimson : AdminColors.blue,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              widget.title,
+              style: GoogleFonts.inter(
+                fontSize: 16.5,
+                fontWeight: FontWeight.w700,
+                color: AdminColors.inkPrimary,
+              ),
+            ),
+          ),
+        ],
       ),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
@@ -213,10 +702,10 @@ class _AdminConfirmDialogState extends State<_AdminConfirmDialog> {
           children: [
             Text(
               widget.message,
-              style: const TextStyle(
+              style: GoogleFonts.inter(
                 fontSize: 13.5,
-                color: AppColors.slate700,
-                height: 1.45,
+                color: AdminColors.inkSecondary,
+                height: 1.48,
               ),
             ),
             if (widget.showNoteField) ...[
@@ -226,29 +715,37 @@ class _AdminConfirmDialogState extends State<_AdminConfirmDialog> {
                 controller: _noteController,
                 maxLines: 2,
                 maxLength: 200,
-                decoration: InputDecoration(
+                decoration: AdminColors.formInputDecoration(
                   labelText: widget.noteLabel,
                   hintText: widget.noteHint,
                   errorText: _validationError,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
                 ),
               ),
             ],
           ],
         ),
       ),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(null),
-          child: Text(widget.cancelLabel),
+          child: Text(
+            widget.cancelLabel,
+            style: GoogleFonts.inter(
+              fontWeight: FontWeight.w600,
+              color: AdminColors.inkSecondary,
+            ),
+          ),
         ),
-        ElevatedButton(
+        FilledButton(
           key: widget.confirmButtonKey,
-          style: ElevatedButton.styleFrom(
+          style: FilledButton.styleFrom(
             backgroundColor: widget.confirmColor,
             foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
           ),
           onPressed: () {
             final text = _noteController.text.trim();
@@ -262,7 +759,10 @@ class _AdminConfirmDialogState extends State<_AdminConfirmDialog> {
               AdminConfirmResult(confirmed: true, note: text),
             );
           },
-          child: Text(widget.confirmLabel),
+          child: Text(
+            widget.confirmLabel,
+            style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+          ),
         ),
       ],
     );
@@ -290,7 +790,7 @@ class AdminStatusBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: backgroundColor,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -302,7 +802,7 @@ class AdminStatusBadge extends StatelessWidget {
           Flexible(
             child: Text(
               label,
-              style: TextStyle(
+              style: GoogleFonts.inter(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: color,
@@ -349,7 +849,7 @@ class AdminSectionCard extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
+                      style: GoogleFonts.inter(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w700,
                         color: AdminColors.inkPrimary,
@@ -359,7 +859,7 @@ class AdminSectionCard extends StatelessWidget {
                       const SizedBox(height: 3),
                       Text(
                         subtitle!,
-                        style: const TextStyle(
+                        style: GoogleFonts.inter(
                           fontSize: 12.5,
                           color: AdminColors.inkSecondary,
                         ),
@@ -410,7 +910,7 @@ class AdminLoadingCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             message,
-            style: const TextStyle(
+            style: GoogleFonts.inter(
               fontSize: 13,
               color: AdminColors.inkSecondary,
             ),
@@ -439,16 +939,24 @@ class AdminEmptyStateCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
+      padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 20),
       decoration: AdminColors.elevatedCard(radius: 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 36, color: AdminColors.inkMuted),
-          const SizedBox(height: 10),
+          Container(
+            width: 52,
+            height: 52,
+            decoration: const BoxDecoration(
+              color: AdminColors.blueSoftBg,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 26, color: AdminColors.blue),
+          ),
+          const SizedBox(height: 12),
           Text(
             title,
-            style: const TextStyle(
+            style: GoogleFonts.inter(
               fontSize: 14.5,
               fontWeight: FontWeight.w700,
               color: AdminColors.inkPrimary,
@@ -456,13 +964,17 @@ class AdminEmptyStateCard extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: const TextStyle(
-              fontSize: 12.5,
-              color: AdminColors.inkSecondary,
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Text(
+              subtitle,
+              style: GoogleFonts.inter(
+                fontSize: 12.5,
+                color: AdminColors.inkSecondary,
+                height: 1.4,
+              ),
+              textAlign: TextAlign.center,
             ),
-            textAlign: TextAlign.center,
           ),
           if (action != null) ...[
             const SizedBox(height: 14),
@@ -487,24 +999,24 @@ class AdminErrorStateCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isPerm = isAdminPermissionDeniedError(error);
+    final accent = isPerm ? AdminColors.amber : AdminColors.crimson;
+    final bg = isPerm ? AdminColors.amberSoftBg : AdminColors.crimsonSoftBg;
+
     return Container(
       key: isPerm ? const ValueKey('admin_permission_denied_card') : null,
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isPerm ? AppColors.warningBackground : AppColors.expenseBackground,
+        color: bg,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: (isPerm ? AppColors.warning : AppColors.expense)
-              .withValues(alpha: 0.4),
-        ),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(
             isPerm ? Icons.gpp_maybe_outlined : Icons.error_outline_rounded,
-            color: isPerm ? AppColors.warning : AppColors.expense,
+            color: accent,
             size: 24,
           ),
           const SizedBox(width: 12),
@@ -516,25 +1028,26 @@ class AdminErrorStateCard extends StatelessWidget {
                   isPerm
                       ? 'Không đủ quyền truy cập dữ liệu'
                       : 'Đã xảy ra lỗi tải dữ liệu',
-                  style: TextStyle(
+                  style: GoogleFonts.inter(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: isPerm ? AppColors.warning : AppColors.expense,
+                    color: accent,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   formatAdminErrorMessage(error),
-                  style: const TextStyle(
+                  style: GoogleFonts.inter(
                     fontSize: 12.5,
-                    color: AppColors.slate700,
+                    color: AdminColors.inkPrimary,
+                    height: 1.4,
                   ),
                 ),
                 if (onRetry != null) ...[
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
                     onPressed: onRetry,
-                    icon: const Icon(Icons.refresh, size: 16),
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
                     label: const Text('Thử lại'),
                   ),
                 ],

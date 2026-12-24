@@ -321,20 +321,25 @@ void main() {
     );
 
     testWidgets(
-      '14. Trích xuất OCR chi tiết (SL, Đơn giá, Thành tiền), kết hợp Địa điểm và hiển thị thông báo khi AI khôi phục chữ mờ',
+      '14. Trích xuất OCR chi tiết (SL, Đơn giá, Thành tiền), khử lặp Địa điểm, hiển thị thẻ chi tiết và cảnh báo chữ mờ',
       (tester) async {
         final ocrReceipt = ReceiptInfo.fromJson({
+          'documentType': 'retail_pos',
           'merchant': 'Kang Tea & Coffee - Bạch Đằng',
           'total': 50000,
-          'date': '2026-11-13',
+          'date': '2026-11-13T17:20',
           'address': '20 Bạch Đằng, Phú Cường, Tp Thủ Dầu Một, Bình Dương',
+          'receiptNumber': '130080',
           'paymentMethod': 'Tiền mặt',
+          'isLocationInferred': true,
+          'inferredFields': ['Địa chỉ: chữ "Phú Cường" hơi mờ'],
           'items': [
             {
-              'description': 'Cà Phê Sữa Đa Máy',
+              'description': 'Cà Phê Sữa Đá\nMáy',
               'quantity': 2,
               'unitPrice': 25000,
               'amount': 50000,
+              'isInferred': true,
             },
           ],
         });
@@ -350,24 +355,101 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Ghi chú hiển thị đầy đủ Tên mặt hàng + SL + Đơn giá + Thành tiền (đã khôi phục "Đa" -> "Đá")
+        // Ghi chú hiển thị đầy đủ Tên quán + Số HĐ + Tên mặt hàng + SL + Đơn giá + Thành tiền
         expect(
-          find.text('Cà Phê Sữa Đá Máy: 2 x 25.000₫ = 50.000₫'),
+          find.textContaining('Kang Tea & Coffee - Bạch Đằng (#130080)'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('• Cà Phê Sữa Đá Máy: 2 x 25.000₫ = 50.000₫'),
           findsOneWidget,
         );
 
-        // Địa điểm kết hợp cả Tên cửa hàng và Địa chỉ
+        // Địa điểm khử lặp "- Bạch Đằng" và kết hợp hợp lý với địa chỉ
         expect(
           find.text(
-            'Kang Tea & Coffee - Bạch Đằng - 20 Bạch Đằng, Phú Cường, Tp Thủ Dầu Một, Bình Dương',
+            'Kang Tea & Coffee - 20 Bạch Đằng, Phú Cường, Tp Thủ Dầu Một, Bình Dương',
           ),
           findsOneWidget,
         );
 
-        // Hiển thị cảnh báo nhẹ để người dùng biết AI đã hỗ trợ khôi phục chữ mờ và có thể chỉnh sửa lại
+        // Hiển thị ngày kèm giờ trích xuất
+        expect(find.text('13/11/2026 17:20'), findsOneWidget);
+
+        // Thẻ xem trước Chi tiết hóa đơn hiển thị rõ ràng
+        expect(find.text('Chi tiết hóa đơn trích xuất'), findsOneWidget);
+        expect(find.text('1. Cà Phê Sữa Đá Máy'), findsOneWidget);
+
+        // Hiển thị cảnh báo nhẹ để người dùng biết AI đã hỗ trợ khôi phục chữ mờ
         expect(
           find.textContaining('AI đã hỗ trợ khôi phục một số chữ mờ trên hóa đơn'),
           findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      '15. Trích xuất biên lai điện tử BIDV: hiển thị nội dung CK rõ ràng, không nhét vào Địa điểm, và gợi ý đúng Ví & Danh mục Giáo dục',
+      (tester) async {
+        final catsWithEdu = [
+          ...testCategories,
+          Category(
+            categoryId: 'cat_edu',
+            userId: 'u1',
+            name: 'Học tập',
+            type: 'expense',
+            icon: 'school',
+            color: 0xFF5E35B1,
+          ),
+        ];
+        final walletsWithBidv = [
+          ...testWallets,
+          Wallet(
+            walletId: 'w_bidv',
+            userId: 'u1',
+            walletName: 'BIDV',
+            balance: 20000000,
+            type: 'bank',
+            createdAt: DateTime(2026, 1, 1),
+          ),
+        ];
+
+        final bidvReceipt = ReceiptInfo.fromJson({
+          'documentType': 'bank_transfer',
+          'transactionType': 'expense',
+          'merchant': 'Truong Dai hoc Thu Dau Mot',
+          'counterpartyName': 'Truong Dai hoc Thu Dau Mot',
+          'counterpartyAccount': '6500465078',
+          'counterpartyBank': 'BIDV',
+          'paymentMethod': 'BIDV',
+          'total': '14,107,500 VND',
+          'date': '2026-10-24T14:04',
+          'receiptNumber': '055ZTTi-8D5hFwT7O',
+          'transferContent': '2224802010878 NGUYEN DUONG QUOC THUHOCPHIHK120262027',
+          'transferSummary': 'Thu học phí HK1 2026-2027',
+          'suggestedCategory': 'Giáo dục',
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AddTransactionScreen(
+              walletsStream: Stream.value(walletsWithBidv),
+              categoriesStream: Stream.value(catsWithEdu),
+              initialOcrReceiptForTest: bidvReceipt,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('14.107.500'), findsOneWidget);
+        expect(find.text('24/10/2026 14:04'), findsOneWidget);
+        expect(find.text('AI gợi ý: BIDV (90% tin cậy)'), findsOneWidget);
+        expect(find.textContaining('AI gợi ý: Học tập'), findsOneWidget);
+        expect(find.text('Chuyển khoản điện tử'), findsOneWidget);
+        expect(find.text('055ZTTi-8D5hFwT7O'), findsNothing);
+        expect(
+          find.textContaining('Thu học phí HK1 2026-2027 — Truong Dai hoc Thu Dau Mot'),
+          findsWidgets,
         );
       },
     );
